@@ -31,5 +31,29 @@ jobs:
         run: ./gradlew :app:verifyPublicArtifacts
       - name: Build synthetic helper applications
         run: ./gradlew :testapps:messenger:assembleDebug :testapps:organizer:assembleDebug :testapps:catalog:assembleDebug :testapps:acceptance:assembleDebug
+      - name: Upload app debug APK
+        id: upload-app-apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidive-app-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload test app debug APKs
+        id: upload-testapps-apks
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidive-testapps-debug
+          path: testapps/*/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Print artifact URLs
+        run: |
+          echo "App debug APK: ${{ steps.upload-app-apk.outputs.artifact-url }}"
+          echo "Test app debug APKs: ${{ steps.upload-testapps-apks.outputs.artifact-url }}"
+          {
+            echo "### Download artifacts"
+            echo ""
+            echo "- [App debug APK](${{ steps.upload-app-apk.outputs.artifact-url }})"
+            echo "- [Test app debug APKs](${{ steps.upload-testapps-apks.outputs.artifact-url }})"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Verify offline Gradle mode
         run: ./gradlew --offline verifyOffline
