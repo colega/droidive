@@ -246,6 +246,10 @@ class SessionManager(
         if (running) {
             requestStop()
             stopAndAwait(4_000L)
+            val deadline = SystemClock.elapsedRealtime() + 2_000L
+            while (_state.value.sessionActive && SystemClock.elapsedRealtime() < deadline) {
+                delay(20)
+            }
         }
         val path = writeFlagReport()
         val message = if (path != null) "FLAG saved: $path" else "FLAG report could not be written."
