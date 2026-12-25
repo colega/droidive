@@ -102,6 +102,11 @@ class SessionManager(
     private val debugFlagEnabled = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     private val debugTrace = ArrayDeque<String>()
     private val debugTraceLock = Any()
+    private var assistantTurnStartedAtMs = 0L
+    private var lastAssistantMediaAtMs = 0L
+    private var diagnosticCapturePeak = 0
+    private var localSpeechStartedAtMs = 0L
+    private var lastProviderInputAtMs = 0L
     private val _state = MutableStateFlow(
         ConversationUiState(
             sessionActive = false,
@@ -193,6 +198,11 @@ class SessionManager(
             interruptedAssistantTurns.clear()
             currentAssistantTurnId = null
             reconnecting = false
+            assistantTurnStartedAtMs = 0L
+            lastAssistantMediaAtMs = 0L
+            diagnosticCapturePeak = 0
+            localSpeechStartedAtMs = 0L
+            lastProviderInputAtMs = 0L
             collectorsStarted = false
             collectorJobs.clear()
             reconnectPlanner.reset()
@@ -459,6 +469,9 @@ class SessionManager(
         if (!running || stopRequested?.isCompleted == true) return
         active = true
         reconnecting = false
+        assistantTurnStartedAtMs = 0L
+        lastAssistantMediaAtMs = 0L
+        diagnosticsCaptureReset()
         reconnectPlanner.reset()
         _state.update {
             it.copy(
@@ -473,6 +486,7 @@ class SessionManager(
             collectorJobs += scope.launch { collectTransportEvents() }
             collectorJobs += scope.launch { collectCaptureAudio() }
             collectorJobs += scope.launch { collectAudioEvents() }
+            collectorJobs += scope.launch { diagnosticsMonitorLoop() }
             collectorsStarted = true
         }
         container.audioEngine.start(AudioConfig())
@@ -507,7 +521,9 @@ class SessionManager(
             if (!active) return@collect
             transport?.submitAudio(PcmFrame(chunk.bytes, chunk.sampleRateHz, chunk.sequence))
             captureFrames += 1
-            capturePeakWindow = maxOf(capturePeakWindow, pcmPeak(chunk.bytes))
+            val peak = pcmPeak(chunk.bytes)
+            capturePeakWindow = maxOf(capturePeakWindow, peak)
+            diagnosticCapturePeak = maxOf(diagnosticCapturePeak, peak)
             val now = SystemClock.elapsedRealtime()
             if (now - lastCaptureUiUpdateAt >= 250L) {
                 val level = levelPercent(capturePeakWindow)
@@ -564,6 +580,8 @@ class SessionManager(
         when (event) {
             is VoiceEvent.UserSpeechStarted -> {
                 appendActivity("User speech detected")
+                lastProviderInputAtMs = SystemClock.elapsedRealtime()
+                localSpeechStartedAtMs = 0L
                 startTurnBuffer(event.turnId, Speaker.USER)
                 currentAssistantTurnId?.let { assistantTurnId ->
                     if (interruptedAssistantTurns.add(assistantTurnId)) {
@@ -575,11 +593,13 @@ class SessionManager(
                 }
             }
             is VoiceEvent.UserTextDelta -> {
+                lastProviderInputAtMs = SystemClock.elapsedRealtime()
                 val key = event.turnId.value
                 userBuffers.getOrPut(key) { StringBuilder() }.append(event.text)
                 upsertTurnForUi(key, Speaker.USER, userBuffers[key]?.toString().orEmpty(), TurnStatus.PARTIAL)
             }
             is VoiceEvent.UserTurnComplete -> {
+                lastProviderInputAtMs = SystemClock.elapsedRealtime()
                 val key = event.turnId.value
                 val text = userBuffers.remove(key)?.toString().orEmpty()
                 if (text.isNotBlank()) {
@@ -590,6 +610,9 @@ class SessionManager(
             is VoiceEvent.AssistantOutputStarted -> {
                 appendActivity("Assistant responding")
                 currentAssistantTurnId = event.turnId.value
+                val now = SystemClock.elapsedRealtime()
+                assistantTurnStartedAtMs = now
+                lastAssistantMediaAtMs = now
                 startTurnBuffer(event.turnId, Speaker.ASSISTANT)
             }
             is VoiceEvent.AssistantAudioDelta -> {
@@ -597,6 +620,7 @@ class SessionManager(
                 outputAudioBytes += event.pcm.size.toLong()
                 outputPeakWindow = maxOf(outputPeakWindow, pcmPeak(event.pcm))
                 val now = SystemClock.elapsedRealtime()
+                lastAssistantMediaAtMs = now
                 if (now - lastOutputUiUpdateAt >= 250L) {
                     val level = levelPercent(outputPeakWindow)
                     outputPeakWindow = 0
@@ -607,13 +631,25 @@ class SessionManager(
             is VoiceEvent.AssistantTextDelta -> {
                 val key = event.turnId.value
                 if (key in interruptedAssistantTurns) return
+                lastAssistantMediaAtMs = SystemClock.elapsedRealtime()
                 assistantBuffers.getOrPut(key) { StringBuilder() }.append(event.text)
                 upsertTurnForUi(key, Speaker.ASSISTANT, assistantBuffers[key]?.toString().orEmpty(), TurnStatus.PARTIAL)
             }
             is VoiceEvent.AssistantTurnComplete -> {
                 val key = event.turnId.value
-                if (key in interruptedAssistantTurns) return
-                currentAssistantTurnId = null
+                if (key in interruptedAssistantTurns) {
+                    if (currentAssistantTurnId == key) {
+                        currentAssistantTurnId = null
+                        assistantTurnStartedAtMs = 0L
+                        lastAssistantMediaAtMs = 0L
+                    }
+                    return
+                }
+                if (currentAssistantTurnId == key || currentAssistantTurnId == null) {
+                    currentAssistantTurnId = null
+                    assistantTurnStartedAtMs = 0L
+                    lastAssistantMediaAtMs = 0L
+                }
                 val text = assistantBuffers.remove(key)?.toString().orEmpty()
                 if (text.isNotBlank()) {
                     upsertTurnForUi(key, Speaker.ASSISTANT, text, TurnStatus.FINALIZED)
@@ -1117,6 +1153,61 @@ class SessionManager(
         synchronized(debugTraceLock) {
             debugTrace.addLast(line)
             while (debugTrace.size > 400) debugTrace.removeFirst()
+        }
+    }
+
+    private fun diagnosticsCaptureReset() {
+        diagnosticCapturePeak = 0
+        localSpeechStartedAtMs = 0L
+        lastProviderInputAtMs = 0L
+    }
+
+    private suspend fun diagnosticsMonitorLoop() {
+        while (running) {
+            delay(2_000)
+            if (!running) break
+            val now = SystemClock.elapsedRealtime()
+            val peak = diagnosticCapturePeak
+            diagnosticCapturePeak = 0
+            val peakLevel = levelPercent(peak)
+            val state = _state.value
+            appendDiagnostic(
+                "heartbeat",
+                "frames=$captureFrames peak=$peakLevel% route=${container.audioEngine.route.value.name} " +
+                    "phase=${state.phase} voice=${state.voiceState} task=${state.taskState} " +
+                    "send=${transport?.audioSendStats() ?: "-"}",
+            )
+            if (peakLevel >= 10) {
+                if (localSpeechStartedAtMs == 0L) localSpeechStartedAtMs = now
+            } else if (peakLevel < 4) {
+                localSpeechStartedAtMs = 0L
+            }
+            val turnId = currentAssistantTurnId
+            val taskRunning = taskJob?.isActive == true
+            if (reconnecting || _state.value.pendingPrompt != null || taskRunning) continue
+            if (turnId != null && assistantTurnStartedAtMs > 0 &&
+                now - assistantTurnStartedAtMs >= 12_000L &&
+                now - lastAssistantMediaAtMs >= 6_000L
+            ) {
+                appendDiagnostic(
+                    "voice",
+                    "stalled assistant turn id=$turnId ageMs=${now - assistantTurnStartedAtMs} " +
+                        "mediaIdleMs=${now - lastAssistantMediaAtMs}; reconnecting",
+                )
+                scheduleReconnect("The assistant response stalled.")
+                continue
+            }
+            if (turnId == null && localSpeechStartedAtMs > 0 &&
+                now - localSpeechStartedAtMs >= 4_000L &&
+                now - lastAssistantMediaAtMs >= 2_000L &&
+                lastProviderInputAtMs < localSpeechStartedAtMs
+            ) {
+                appendDiagnostic(
+                    "voice",
+                    "local speech not detected by provider ageMs=${now - localSpeechStartedAtMs}; reconnecting",
+                )
+                scheduleReconnect("The assistant did not respond to speech.")
+            }
         }
     }
 

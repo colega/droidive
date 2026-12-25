@@ -91,7 +91,10 @@ object GptLiveProtocol {
  * bound to one local connection identity. GPT-Live transcript deltas carry no turn identity or
  * completion event, so the decoder groups them into local turns by speaker transitions and close.
  */
-class GptLiveWireDecoder(private val connectionId: String) {
+class GptLiveWireDecoder(
+    private val connectionId: String,
+    private val diagnosticRecorder: (String) -> Unit = {},
+) {
     private var eventCounter: Long = 0
     private var userTurnCounter: Long = 0
     private var assistantTurnCounter: Long = 0
@@ -112,6 +115,9 @@ class GptLiveWireDecoder(private val connectionId: String) {
         val type = (root["type"] as? JsonPrimitive)?.content
             ?: return listOf(error("PROTOCOL", "The provider message did not include an event type.", recoverable = true, atMs = atMs))
         val eventId = (root["event_id"] as? JsonPrimitive)?.content ?: "wire-$eventCounter"
+        if (type in IGNORED_SERVER_EVENTS) {
+            runCatching { diagnosticRecorder("ignored server event type=$type") }
+        }
 
         return when (type) {
             "session.started" -> {

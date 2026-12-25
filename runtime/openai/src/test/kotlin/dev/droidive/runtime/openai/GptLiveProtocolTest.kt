@@ -106,7 +106,8 @@ class GptLiveProtocolTest {
 
     @Test
     fun errorAndIgnoredServerEventsAreClassifiedWithoutBreakingTheSession() {
-        val decoder = GptLiveWireDecoder("c1")
+        val diagnostics = mutableListOf<String>()
+        val decoder = GptLiveWireDecoder("c1") { diagnostics.add(it) }
         val auth = decoder.decode("""{"type":"error","error":{"code":"invalid_api_key","message":"x"}}""", 10).single()
         assertTrue(auth is VoiceEvent.ProviderError)
         assertEquals("AUTHENTICATION", (auth as VoiceEvent.ProviderError).category)
@@ -121,6 +122,7 @@ class GptLiveProtocolTest {
         assertTrue(protocol.recoverable)
 
         assertTrue(decoder.decode("""{"type":"session.updated","event_id":"ignored"}""", 40).isEmpty())
+        assertTrue(diagnostics.any { it.contains("session.updated") })
         val unsupported = decoder.decode("""{"type":"response.audio.delta","delta":"AAAA"}""", 50).single()
         assertTrue(unsupported is VoiceEvent.ProviderError)
     }

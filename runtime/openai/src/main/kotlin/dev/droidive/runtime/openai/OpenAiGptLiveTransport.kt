@@ -8,6 +8,7 @@ import dev.droidive.core.protocol.VoiceEvent
 import dev.droidive.core.protocol.VoiceSessionConfig
 import dev.droidive.core.protocol.VoiceTransport
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -39,6 +40,8 @@ class OpenAiGptLiveTransport(
     @Volatile private var closedByClient: Boolean = false
     @Volatile private var suppressOutputUntilNextUserTurn: Boolean = false
     @Volatile private var finalUsageSeconds: Long? = null
+    private val sentAudioFrames = AtomicLong(0)
+    private val failedAudioFrames = AtomicLong(0)
 
     @Volatile private var config: VoiceSessionConfig? = null
     @Volatile private var decoder: GptLiveWireDecoder? = null
@@ -57,7 +60,7 @@ class OpenAiGptLiveTransport(
         }
         this.config = config
         this.activeConnectionId = connectionId
-        this.decoder = GptLiveWireDecoder(connectionId)
+        this.decoder = GptLiveWireDecoder(connectionId) { message -> diagnostic("recvRaw $message") }
         this.ready = false
         this.closedByClient = false
         this.finalUsageSeconds = null
@@ -95,10 +98,20 @@ class OpenAiGptLiveTransport(
     }
 
     override suspend fun submitAudio(frame: PcmFrame) {
-        if (!ready || closedByClient) return
+        if (!ready || closedByClient) {
+            failedAudioFrames.incrementAndGet()
+            return
+        }
         if (frame.bytes.isEmpty()) return
-        webSocket?.send(GptLiveProtocol.buildInputAudioAppend(frame))
+        val accepted = webSocket?.send(GptLiveProtocol.buildInputAudioAppend(frame)) ?: false
+        if (accepted) {
+            sentAudioFrames.incrementAndGet()
+        } else {
+            failedAudioFrames.incrementAndGet()
+        }
     }
+
+    fun audioSendStats(): String = "sent=${sentAudioFrames.get()} failed=${failedAudioFrames.get()}"
 
     override suspend fun submitContext(update: VoiceContextUpdate) {
         if (!ready || closedByClient) return
@@ -119,7 +132,7 @@ class OpenAiGptLiveTransport(
     }
 
     override suspend fun close(graceful: Boolean): Long? {
-        diagnostic("close graceful=$graceful")
+        diagnostic("close graceful=$graceful audio=${audioSendStats()}")
         closedByClient = true
         ready = false
         val socket = webSocket
