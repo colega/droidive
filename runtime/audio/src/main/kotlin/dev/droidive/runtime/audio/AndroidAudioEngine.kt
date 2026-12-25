@@ -244,7 +244,7 @@ class AndroidAudioEngine(private val context: Context) : AudioEngine {
             AudioFormat.ENCODING_PCM_16BIT,
         )
         if (minBuffer <= 0) return null
-        val bufferSize = maxOf(minBuffer, config.bytesPerFrame * 4)
+        val bufferSize = maxOf(minBuffer * 2, config.bytesPerFrame * 12)
         return try {
             AudioTrack.Builder()
                 .setAudioAttributes(attributes)
@@ -339,15 +339,30 @@ class AndroidAudioEngine(private val context: Context) : AudioEngine {
             }
             val generation = playbackGeneration.get()
             if (generation != playbackGeneration.get()) continue
-            val written = try {
-                synchronized(playbackLock) {
-                    if (generation != playbackGeneration.get()) -1 else
-                        audioTrack.write(bytes, 0, bytes.size, AudioTrack.WRITE_BLOCKING)
+            var offset = 0
+            var writeFailed = false
+            while (offset < bytes.size) {
+                if (!running.get()) break
+                if (generation != playbackGeneration.get()) {
+                    offset = bytes.size
+                    break
                 }
-            } catch (_: IllegalStateException) {
-                break
+                val written = try {
+                    synchronized(playbackLock) {
+                        if (generation != playbackGeneration.get()) -1 else
+                            audioTrack.write(bytes, offset, bytes.size - offset, AudioTrack.WRITE_BLOCKING)
+                    }
+                } catch (_: IllegalStateException) {
+                    writeFailed = true
+                    break
+                }
+                if (written <= 0) {
+                    writeFailed = true
+                    break
+                }
+                offset += written
             }
-            if (written < 0) break
+            if (writeFailed) break
         }
     }
 

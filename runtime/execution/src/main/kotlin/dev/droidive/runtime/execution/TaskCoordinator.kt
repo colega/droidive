@@ -498,7 +498,10 @@ class TaskCoordinator(
             return stopBeforeDispatch("I paused because you spoke. Nothing was sent.")
         }
         val unresolvedSameEffect = environment.unresolvedActions().filter { it.effectFingerprint == effectFingerprint }
-        if (unresolvedSameEffect.isNotEmpty()) {
+        val blockingUnresolved = unresolvedSameEffect.filter { record ->
+            record.taskId == request.taskId || !allowsCrossTaskRetry(tool, policyProposal, grant)
+        }
+        if (blockingUnresolved.isNotEmpty()) {
             return StepResult.GuardBlocked(
                 "An earlier identical action may already have been applied, so I won't repeat it without checking.",
                 retryable = false,
@@ -795,6 +798,21 @@ class TaskCoordinator(
 
     private fun isSnapshotIndependent(tool: GenericTool): Boolean =
         tool == GenericTool.GO_HOME || tool == GenericTool.NAVIGATE_BACK || tool == GenericTool.OPEN_APP
+
+    private fun allowsCrossTaskRetry(
+        tool: GenericTool,
+        proposal: PolicyProposal,
+        grant: ApprovalGrant?,
+    ): Boolean {
+        if (grant != null) return false
+        if (tool == GenericTool.GO_HOME || tool == GenericTool.NAVIGATE_BACK || tool == GenericTool.OPEN_APP) return true
+        return proposal.expectedEffect?.kind in setOf(
+            dev.droidive.core.domain.PolicyEffectKind.APP_OPENED,
+            dev.droidive.core.domain.PolicyEffectKind.SCREEN_CHANGED,
+            dev.droidive.core.domain.PolicyEffectKind.TARGET_TAPPED,
+            dev.droidive.core.domain.PolicyEffectKind.SCROLLED,
+        )
+    }
 
     private fun placeholderSnapshot(tool: GenericTool): SnapshotObservation.Available =
         SnapshotObservation.Available(

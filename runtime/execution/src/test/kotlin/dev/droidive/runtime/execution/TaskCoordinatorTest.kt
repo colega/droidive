@@ -6,7 +6,9 @@ import dev.droidive.core.domain.DispatchResult
 import dev.droidive.core.domain.JournalState
 import dev.droidive.core.domain.SequentialIdGenerator
 import dev.droidive.core.domain.SnapshotObservation
+import dev.droidive.core.domain.TaskId
 import dev.droidive.core.domain.TaskRevision
+import dev.droidive.core.protocol.ActionArguments
 import dev.droidive.core.protocol.ExpectedEffect
 import dev.droidive.core.protocol.EffectKind
 import dev.droidive.core.protocol.SemanticTool
@@ -609,6 +611,65 @@ class TaskCoordinatorTest {
         assertEquals(1, env.dispatches.size)
         assertEquals("go_home", env.dispatches.single().proposal.tool.wire)
         assertEquals(JournalState.VERIFIED_SUCCESS, env.journal.all().single().state)
+    }
+
+    @Test
+    fun navigationTapCanProceedWhenEarlierTaskLeftMatchingUncertainAction() = runBlocking {
+        val home = Fixtures.snapshot(fingerprint = "fp-home")
+        val phone = Fixtures.snapshot(snapshotNumber = 2, fingerprint = "fp-phone")
+            .copy(appPackage = "com.google.android.dialer")
+        val effect = ExpectedEffect(EffectKind.APP_OPENED, description = "Open Phone")
+        val firstProposal = Fixtures.proposal(
+            tool = SemanticTool.TAP,
+            arguments = ActionArguments(nodeRef = "n1"),
+            taskId = "task-1",
+            expectedEffect = effect,
+        )
+        val env = SimEnvironment(home)
+        var captures = 0
+        env.captureHook = {
+            captures += 1
+            if (captures >= 3) {
+                SnapshotObservation.Unavailable("Post-action interface unavailable.")
+            } else {
+                home
+            }
+        }
+        val firstOutcome = coordinator(
+            env,
+            ScriptedAgent(AgentDecision.Action(firstProposal)),
+            ScriptedInteraction(),
+        ).run(Fixtures.request(Fixtures.draftScope("Open Phone")), TaskGuard(TaskRevision(1)))
+        assertTrue(firstOutcome is TaskOutcome.Uncertain)
+        assertEquals(JournalState.OUTCOME_UNCERTAIN, env.journal.all().single().state)
+        val dispatchesBeforeRetry = env.dispatches.size
+
+        env.captureHook = null
+        env.current = home
+        env.dispatchBehavior = { _, sim ->
+            sim.current = phone
+            DispatchResult.Attempted(true)
+        }
+        val retryProposal = Fixtures.proposal(
+            tool = SemanticTool.TAP,
+            arguments = ActionArguments(nodeRef = "n1"),
+            taskId = "task-2",
+            expectedEffect = effect,
+        )
+        val retryOutcome = coordinator(
+            env,
+            ScriptedAgent(
+                AgentDecision.Action(retryProposal),
+                AgentDecision.GoalVerified("Phone is open."),
+            ),
+            ScriptedInteraction(),
+        ).run(
+            Fixtures.request(Fixtures.draftScope("Open Phone")).copy(taskId = TaskId("task-2")),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(retryOutcome is TaskOutcome.Succeeded)
+        assertEquals(dispatchesBeforeRetry + 1, env.dispatches.size)
+        assertTrue(env.journal.all().any { it.taskId == TaskId("task-2") && it.state == JournalState.VERIFIED_SUCCESS })
     }
 
     @Test

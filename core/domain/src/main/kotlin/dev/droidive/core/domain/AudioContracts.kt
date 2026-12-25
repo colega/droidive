@@ -7,8 +7,8 @@ data class AudioConfig(
     val providerSampleRateHz: Int = 24_000,
     val channels: Int = 1,
     val frameDurationMs: Int = 20,
-    val targetPlaybackQueueMs: Int = 90,
-    val maxPlaybackQueueMs: Int = 250,
+    val targetPlaybackQueueMs: Int = 240,
+    val maxPlaybackQueueMs: Int = 1_500,
 ) {
     val samplesPerFrame: Int get() = providerSampleRateHz * frameDurationMs / 1_000
     val bytesPerFrame: Int get() = samplesPerFrame * 2 * channels

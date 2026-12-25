@@ -16,8 +16,8 @@ class AudioBuffersTest {
         assertEquals(480, config.samplesPerFrame)
         assertEquals(960, config.bytesPerFrame)
         assertEquals(20, config.frameDurationMs)
-        assertTrue(config.targetPlaybackQueueMs in 60..120)
-        assertEquals(250, config.maxPlaybackQueueMs)
+        assertEquals(240, config.targetPlaybackQueueMs)
+        assertEquals(1_500, config.maxPlaybackQueueMs)
     }
 
     @Test
@@ -72,6 +72,15 @@ class AudioBuffersTest {
     }
 
     @Test
+    fun playbackQueuePreservesBurstsBelowMaximumQueue() {
+        val queue = PlaybackQueue(sampleRateHz = 1000, channels = 1, targetQueueMs = 20, maxQueueMs = 100)
+        assertEquals(0, queue.enqueue(ByteArray(60))) // 30 ms
+        assertEquals(30, queue.queuedMs())
+        assertEquals(0, queue.enqueue(ByteArray(120))) // 60 ms; total 90 ms <= 100 ms max
+        assertEquals(90, queue.queuedMs())
+    }
+
+    @Test
     fun resamplerConvertsStreamingMonoPcmWithoutUnboundedBuffering() {
         val same = Pcm16MonoResampler(24_000, 24_000)
         val input = ByteArray(960) { 1 }
@@ -88,7 +97,7 @@ class AudioBuffersTest {
 
     @Test
     fun interruptionClearsQueuedObsoletePlayback() {
-        val queue = PlaybackQueue(sampleRateHz = 24_000, channels = 1, targetQueueMs = 90, maxQueueMs = 250)
+        val queue = PlaybackQueue(sampleRateHz = 24_000, channels = 1, targetQueueMs = 240, maxQueueMs = 1_500)
         queue.enqueue(ByteArray(960 * 3))
         assertEquals(60, queue.queuedMs())
         val droppedBeforeInterrupt = queue.clear()

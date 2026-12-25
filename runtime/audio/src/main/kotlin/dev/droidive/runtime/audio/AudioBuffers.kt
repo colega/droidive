@@ -124,10 +124,14 @@ class PlaybackQueue(
     fun enqueue(pcm: ByteArray): Int {
         val dropped = queue.offer(pcm)
         var expiredBytes = dropped
-        while (queue.byteCount() > targetBytes) {
-            val remove = minOf(queue.byteCount() - targetBytes, bytesPerMs)
-            val discarded = queue.poll(remove)
-            expiredBytes += discarded?.size ?: 0
+        // Normal provider bursts must be preserved. Only trim back to the target after an actual
+        // capacity overflow so latency cannot grow unbounded.
+        if (dropped > 0) {
+            while (queue.byteCount() > targetBytes) {
+                val remove = minOf(queue.byteCount() - targetBytes, bytesPerMs)
+                val discarded = queue.poll(remove)
+                expiredBytes += discarded?.size ?: 0
+            }
         }
         return expiredBytes / bytesPerMs
     }

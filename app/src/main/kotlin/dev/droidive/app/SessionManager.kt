@@ -552,8 +552,8 @@ class SessionManager(
                 failSession("Audio capture is unavailable (${event.sanitizedCategory}).")
                 requestStop()
             }
-            is AudioEvent.PlaybackExpired -> Unit
-            AudioEvent.PlaybackUnderrun -> Unit
+            is AudioEvent.PlaybackExpired -> appendDiagnostic("audio", "playback expired=${event.expiredMs}ms")
+            AudioEvent.PlaybackUnderrun -> appendDiagnostic("audio", "playback underrun")
             AudioEvent.SpeechOnset -> Unit
         }
     }
