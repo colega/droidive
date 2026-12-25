@@ -195,14 +195,14 @@ class OpenAiExecutionAgent(
               "additionalProperties": false,
               "required": ["schemaVersion", "type"],
               "properties": {
-                "schemaVersion": {"const": 1},
+                "schemaVersion": {"type": "integer", "const": 1},
                 "type": {"enum": ["action", "goal_verified", "failed"]},
                 "proposal": {
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["schemaVersion", "taskId", "revision", "tool", "arguments", "proposedRisk"],
                   "properties": {
-                    "schemaVersion": {"const": 1},
+                    "schemaVersion": {"type": "integer", "const": 1},
                     "taskId": {"type": "string"},
                     "revision": {"type": "integer", "minimum": 0},
                     "actionId": {"type": "string"},

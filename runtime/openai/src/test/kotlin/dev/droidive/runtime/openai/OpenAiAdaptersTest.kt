@@ -131,7 +131,7 @@ class OpenAiAdaptersTest {
         assertEquals("POST", request.method)
         val sent = request.body.readUtf8()
         assertTrue(sent.contains("\"model\":\"gpt-5.4-mini\""))
-        assertTrue(sent.contains("\"strict\":true"))
+        assertTrue(sent.contains("\"strict\":false"))
         assertTrue(sent.contains("\"store\":false"))
         assertFalse(sent.contains("synthetic-key"))
     }

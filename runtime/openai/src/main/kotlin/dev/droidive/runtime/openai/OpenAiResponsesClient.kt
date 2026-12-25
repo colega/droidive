@@ -62,7 +62,9 @@ class OpenAiResponsesClient(
                     put("type", "json_schema")
                     put("name", schemaName)
                     put("schema", schemaElement)
-                    put("strict", true)
+                    // Strict mode rejects free-form generic tool arguments and nullable decision
+                    // branches. The client parser enforces the same schema before any use.
+                    put("strict", false)
                 }
             }
         }.toString()

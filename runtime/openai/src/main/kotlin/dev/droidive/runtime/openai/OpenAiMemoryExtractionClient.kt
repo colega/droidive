@@ -84,7 +84,7 @@ class OpenAiMemoryExtractionClient(
               "additionalProperties": false,
               "required": ["schemaVersion", "candidates"],
               "properties": {
-                "schemaVersion": {"const": 1},
+                "schemaVersion": {"type": "integer", "const": 1},
                 "summary": {"type": "string"},
                 "candidates": {
                   "type": "array",
