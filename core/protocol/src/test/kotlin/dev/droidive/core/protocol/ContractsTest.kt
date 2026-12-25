@@ -69,6 +69,22 @@ class ToolContractsTest {
     }
 
     @Test
+    fun evidenceReferencesAcceptSnapshotQualifiedAndSnapshotForms() {
+        val withQualified = validType.replace(
+            "\"evidenceRefs\": [\"n1\", \"n2\"]",
+            "\"evidenceRefs\": [\"snapshot-18:n2\", \"snapshot-18\"]",
+        )
+        val parsed = ExecutionProposalParser.parse(withQualified)
+        assertTrue(parsed is ProposalParseResult.Valid)
+        assertEquals(
+            listOf("snapshot-18:n2", "snapshot-18"),
+            (parsed as ProposalParseResult.Valid).proposal.evidenceRefs,
+        )
+        val invalid = validType.replace("\"evidenceRefs\": [\"n1\", \"n2\"]", "\"evidenceRefs\": [\"Phone app\"]")
+        assertTrue(ExecutionProposalParser.parse(invalid) is ProposalParseResult.Rejected)
+    }
+
+    @Test
     fun oversizedOrMalformedProposalsAreRejectedBeforeDispatch() {
         val huge = validType.replace("I'll be there in twenty minutes.", "x".repeat(20_000))
         val result = ExecutionProposalParser.parse(huge)

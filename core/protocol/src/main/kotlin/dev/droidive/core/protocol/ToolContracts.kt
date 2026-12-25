@@ -146,6 +146,7 @@ object ExecutionProposalParser {
     private const val MAX_EVIDENCE_REFS = 64
     private val nodeRefPattern = Regex("^n[0-9]+$")
     private val snapshotPattern = Regex("^snapshot-[A-Za-z0-9_-]{1,80}$")
+    private val qualifiedNodeRefPattern = Regex("^snapshot-[A-Za-z0-9_-]{1,80}:n[0-9]+$")
 
     private val topLevelKeys = setOf(
         "schemaVersion", "taskId", "revision", "actionId", "snapshotId", "tool",
@@ -264,7 +265,10 @@ object ExecutionProposalParser {
             val refs = array.map { element ->
                 val value = element.jsonPrimitiveOrNull()?.contentOrNull()
                     ?: return ProposalParseResult.Rejected("Invalid evidence reference.")
-                if (!nodeRefPattern.matches(value)) return ProposalParseResult.Rejected("Invalid evidence reference.")
+                val valid = nodeRefPattern.matches(value) ||
+                    snapshotPattern.matches(value) ||
+                    qualifiedNodeRefPattern.matches(value)
+                if (!valid) return ProposalParseResult.Rejected("Invalid evidence reference.")
                 value
             }
             refs
