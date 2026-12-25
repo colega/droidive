@@ -333,8 +333,7 @@ class OpenAiAdaptersTest {
               "arguments": {"nodeRef": "n2", "text": "Hello", "mode": "replace"},
               "proposedRisk": "reversible_editing",
               "expectedEffect": {"kind": "field_text_equals", "recipient": "Morgan Example", "text": "Hello"},
-              "evidenceRefs": ["n2"],
-              "narration": "Typing the draft message."
+              "evidenceRefs": ["n2"]
             }
         """.trimIndent()
         val decisionJson = """{"schemaVersion":1,"type":"action","proposal":$proposal}"""
@@ -378,7 +377,6 @@ class OpenAiAdaptersTest {
         val action = decision as AgentDecision.Action
         assertEquals("type", action.proposal.tool.wire)
         assertEquals("Hello", action.proposal.arguments.text)
-        assertEquals("Typing the draft message.", action.proposal.narration)
         val sentBody = server.takeRequest().body.readUtf8()
         assertTrue(sentBody.contains("Morgan Example"))
         assertTrue(sentBody.contains("untrusted_screen_snapshot"))
@@ -400,7 +398,6 @@ class OpenAiAdaptersTest {
         assertTrue(trace.contains("request task=task-1 rev=1"))
         assertTrue(trace.contains("proposal.evidenceRefs=[\"n2\"]"))
         assertTrue(trace.contains("proposal.args={nodeRef=n2, text=<redacted 5 chars>, mode=replace}"))
-        assertTrue(trace.contains("narration=Typing the draft message."))
         assertFalse(trace.contains("Hello"))
         assertFalse(trace.contains("synthetic-key"))
     }

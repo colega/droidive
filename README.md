@@ -11,7 +11,7 @@ Implemented scope is phases 0–4 of `IMPLEMENTATION_PLAN.md`:
 - **Setup and trust:** versioned informed acceptance, Keystore-protected personal key storage, masked key UI, capability gates.
 - **Voice, history, and cost:** manual session start/stop, foreground microphone service, duplex PCM engine, Bluetooth/route/focus handling, GPT-Live WebSocket adapter, interruption and reconnect handling, local searchable transcripts, live activity and capture/playback level feedback, floating Start/Stop/FLAG/last-turn controls while minimized (requires Display over other apps), versioned estimated cost ledger.
 - **Generic perception:** on-demand accessibility snapshots, deterministic sanitization and compaction, bounded hierarchical JSON, resource limits and metrics.
-- **Supervised execution:** client-owned risk classification and authorization, context-bound verbal approval, generic semantic accessibility actions, launcher-mediated application opening, durable action journal, spoken action narration, resilient post-action verification, cancellation and duplicate-effect protection.
+- **Supervised execution:** client-owned risk classification and authorization, context-bound verbal approval, generic semantic accessibility actions, launcher-mediated application opening, durable action journal, resilient post-action verification, cancellation and duplicate-effect protection.
 - **Persistent memory:** conversation summaries, provenance-aware facts, explicit/inference distinction, selective retrieval, conflict handling, correction, deletion, and suppression of deleted facts.
 
 Phase 5 (configurable application exclusions and additional local memory encryption) and phase 6 (screenshots and coordinate gestures) are deliberately excluded. Do not add dormant implementations of those phases.
@@ -54,7 +54,7 @@ Debug builds expose a **FLAG** control (in the app and floating overlay) that st
 
 ## Verification status
 
-Offline JVM verification passed on the current repository state: 119 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation (113 offline verification tests plus 6 audio tests). Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but the environment has no `/dev/kvm`; live device checks are tracked separately. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
+Offline JVM verification passed on the current repository state: 117 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation (111 offline verification tests plus 6 audio tests). Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but the environment has no `/dev/kvm`; live device checks are tracked separately. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
 
 ## Privacy and security summary
 

@@ -286,11 +286,6 @@ class TaskCoordinator(
                             continue
                         }
                         is PolicyDecision.AllowWithoutApproval -> {
-                            if (tool.isMutation) {
-                                val narration = proposal.narration?.takeIf { it.isNotBlank() }
-                                    ?: fallbackNarration(tool, proposal, targetNode)
-                                if (narration.isNotBlank()) interaction.reportProgress(narration)
-                            }
                             when (val result = executeStep(proposal, tool, policyProposal, policyContext, available, targetNode, guard, request, null)) {
                                 is StepResult.Verified -> {
                                     verifiedActions.add(result.action)
@@ -778,25 +773,6 @@ class TaskCoordinator(
                 sensitive = grant != null,
             )
             is VerificationOutcome.Uncertain -> StepResult.Uncertain(finalVerification.reason)
-        }
-    }
-
-    private fun fallbackNarration(
-        tool: GenericTool,
-        proposal: dev.droidive.core.protocol.ExecutionProposal,
-        targetNode: ObservedNode?,
-    ): String {
-        val targetLabel = targetNode?.label?.trim()?.takeIf { it.isNotEmpty() }
-            ?: targetNode?.text?.trim()?.takeIf { it.isNotEmpty() }
-        return when (tool) {
-            GenericTool.OPEN_APP -> proposal.arguments.appLabel?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let { "Opening ${it.take(80)}." } ?: "Opening the app."
-            GenericTool.TAP -> targetLabel?.let { "Tapping ${it.take(80)}." } ?: "Tapping the control."
-            GenericTool.TYPE -> targetLabel?.let { "Typing into ${it.take(80)}." } ?: "Typing."
-            GenericTool.SCROLL -> "Scrolling the screen."
-            GenericTool.NAVIGATE_BACK -> "Going back."
-            GenericTool.GO_HOME -> "Going to the home screen."
-            else -> ""
         }
     }
 

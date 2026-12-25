@@ -980,8 +980,7 @@ class SessionManager(
                 "dispatch",
                 "action=${request.actionId.value} tool=${request.proposal.tool.wire} " +
                     "args=${summarizeProposalArguments(request)} snapshot=${request.snapshot.snapshotId.value} " +
-                    "target=${request.target?.ref ?: request.nodeRef ?: "-"} " +
-                    "narration=${request.proposal.narration?.take(160) ?: "-"}"
+                    "target=${request.target?.ref ?: request.nodeRef ?: "-"}"
             )
             val result = container.actionExecutor.dispatch(request)
             val summary = when (result) {
@@ -1307,7 +1306,6 @@ class SessionManager(
             _state.update { it.copy(statusMessage = text) }
             appendActivity("Progress: ${text.take(120)}")
             appendDiagnostic("progress", text.take(240))
-            container.confirmationPresenter.speakInformational(text)
         }
 
         override suspend fun reportOutcome(text: String, kind: String) {

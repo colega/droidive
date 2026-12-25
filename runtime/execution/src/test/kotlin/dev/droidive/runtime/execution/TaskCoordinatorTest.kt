@@ -577,28 +577,6 @@ class TaskCoordinatorTest {
     }
 
     @Test
-    fun mutationActionNarrationIsReportedAsProgressBeforeExecution() = runBlocking {
-        val env = SimEnvironment(Fixtures.snapshot(conversationMessage = "", fingerprint = "fp-draft"))
-        env.dispatchBehavior = { request, sim ->
-            if (request.proposal.tool.wire == "type") {
-                sim.current = Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-after")
-            }
-            DispatchResult.Attempted(true)
-        }
-        val interaction = ScriptedInteraction()
-        val agent = ScriptedAgent(
-            AgentDecision.Action(Fixtures.typeDraftProposal().copy(narration = "Filling the message field.")),
-            AgentDecision.GoalVerified("The draft is ready."),
-        )
-        val outcome = coordinator(env, agent, interaction).run(
-            Fixtures.request(Fixtures.draftScope()),
-            TaskGuard(TaskRevision(1)),
-        )
-        assertTrue(outcome is TaskOutcome.Succeeded)
-        assertEquals(listOf("Filling the message field."), interaction.progress)
-    }
-
-    @Test
     fun ambiguousApprovalReplyIsRejectedWithoutDispatch() = runBlocking {
         val env = SimEnvironment(Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-draft"))
         val agent = ScriptedAgent(AgentDecision.Action(Fixtures.sendProposal()))
