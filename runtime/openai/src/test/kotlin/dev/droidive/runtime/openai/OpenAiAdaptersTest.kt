@@ -333,7 +333,8 @@ class OpenAiAdaptersTest {
               "arguments": {"nodeRef": "n2", "text": "Hello", "mode": "replace"},
               "proposedRisk": "reversible_editing",
               "expectedEffect": {"kind": "field_text_equals", "recipient": "Morgan Example", "text": "Hello"},
-              "evidenceRefs": ["n2"]
+              "evidenceRefs": ["n2"],
+              "narration": "Typing the draft message."
             }
         """.trimIndent()
         val decisionJson = """{"schemaVersion":1,"type":"action","proposal":$proposal}"""
@@ -375,6 +376,7 @@ class OpenAiAdaptersTest {
         val action = decision as AgentDecision.Action
         assertEquals("type", action.proposal.tool.wire)
         assertEquals("Hello", action.proposal.arguments.text)
+        assertEquals("Typing the draft message.", action.proposal.narration)
         val sentBody = server.takeRequest().body.readUtf8()
         assertTrue(sentBody.contains("Morgan Example"))
         assertTrue(sentBody.contains("untrusted_screen_snapshot"))

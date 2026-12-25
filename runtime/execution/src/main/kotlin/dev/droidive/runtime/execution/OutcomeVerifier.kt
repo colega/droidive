@@ -29,7 +29,7 @@ object OutcomeVerifier {
         return when (effect?.kind ?: defaultKind(toolWire)) {
             PolicyEffectKind.FIELD_TEXT_EQUALS, PolicyEffectKind.DRAFT_PREPARED -> verifyFieldText(effect, expectedText, beforeNodes, afterNodes)
             PolicyEffectKind.OUTGOING_MESSAGE_CREATED -> verifyOutgoingMessage(effect, beforeNodes, afterNodes)
-            PolicyEffectKind.APP_OPENED -> verifyAppOpened(effect, afterNodes)
+            PolicyEffectKind.APP_OPENED -> verifyAppOpened(effect, before, after)
             PolicyEffectKind.SCROLLED -> {
                 if (after.screenFingerprint != before.screenFingerprint || contentChanged(beforeNodes, afterNodes)) {
                     VerificationOutcome.VerifiedSuccess("The visible content changed.", listOf("visible_content_changed=true"))
@@ -145,19 +145,31 @@ object OutcomeVerifier {
         return VerificationOutcome.Uncertain("I couldn't confirm that the message was sent.")
     }
 
-    private fun verifyAppOpened(effect: PolicyEffect?, afterNodes: List<ObservedNode>): VerificationOutcome {
+    private fun verifyAppOpened(
+        effect: PolicyEffect?,
+        before: SnapshotObservation.Available,
+        after: SnapshotObservation.Available,
+    ): VerificationOutcome {
         val expected = (effect?.value ?: effect?.description)?.trim()
+        val labelFound = !expected.isNullOrEmpty() && after.nodes.any { node ->
+            listOfNotNull(node.label, node.text).any { it.contains(expected, ignoreCase = true) }
+        }
+        if (labelFound) {
+            return VerificationOutcome.VerifiedSuccess("The application is open.", listOf("app_identity_matches=true"))
+        }
+        val packageChanged = before.appPackage.isNotBlank() &&
+            after.appPackage.isNotBlank() &&
+            before.appPackage != after.appPackage
+        if (packageChanged) {
+            return VerificationOutcome.VerifiedSuccess(
+                "The application is open.",
+                listOf("app_package_changed=true"),
+            )
+        }
         if (expected.isNullOrEmpty()) {
             return VerificationOutcome.Uncertain("No application identity was specified for verification.")
         }
-        val found = afterNodes.any { node ->
-            listOfNotNull(node.label, node.text).any { it.contains(expected, ignoreCase = true) }
-        }
-        return if (found) {
-            VerificationOutcome.VerifiedSuccess("The application is open.", listOf("app_identity_matches=true"))
-        } else {
-            VerificationOutcome.Uncertain("I couldn't verify which application is open.")
-        }
+        return VerificationOutcome.Uncertain("I couldn't verify which application is open.")
     }
 
     private fun verifyDeliveryStatus(effect: PolicyEffect?, afterNodes: List<ObservedNode>): VerificationOutcome {

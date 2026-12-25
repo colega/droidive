@@ -1182,7 +1182,10 @@ class SessionManager(
         }
 
         override suspend fun reportProgress(text: String) {
+            if (text.isBlank()) return
             _state.update { it.copy(statusMessage = text) }
+            appendActivity("Progress: ${text.take(120)}")
+            container.confirmationPresenter.speakInformational(text)
         }
 
         override suspend fun reportOutcome(text: String, kind: String) {

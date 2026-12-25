@@ -30,6 +30,8 @@ data class TaskConfig(
     val maxReadOnlyVerifications: Int = 3,
     val activeBudgetMs: Long = 90_000,
     val settlingMs: Long = 200,
+    val postActionCaptureAttempts: Int = 10,
+    val postActionCaptureDelayMs: Long = 250,
 )
 
 private sealed interface StepResult {
@@ -284,6 +286,11 @@ class TaskCoordinator(
                             continue
                         }
                         is PolicyDecision.AllowWithoutApproval -> {
+                            if (tool.isMutation) {
+                                val narration = proposal.narration?.takeIf { it.isNotBlank() }
+                                    ?: fallbackNarration(tool, proposal, targetNode)
+                                if (narration.isNotBlank()) interaction.reportProgress(narration)
+                            }
                             when (val result = executeStep(proposal, tool, policyProposal, policyContext, available, targetNode, guard, request, null)) {
                                 is StepResult.Verified -> {
                                     verifiedActions.add(result.action)
@@ -696,17 +703,36 @@ class TaskCoordinator(
         environment.onBoundary(TaskBoundary.AFTER_DISPATCH)
         environment.settle(config.settlingMs)
         environment.onBoundary(TaskBoundary.BEFORE_VERIFY)
-        val afterObservation = environment.capture("Verify the action outcome.")
-        if (afterObservation !is SnapshotObservation.Available) {
-            environment.updateJournal(actionId, JournalState.OUTCOME_UNCERTAIN, detail = "Post-action interface unavailable.")
-            return StepResult.Uncertain(
-                if (grant != null) "I tapped the control, but I couldn't confirm the result. I won't repeat it without checking."
-                else "I attempted the action, but I couldn't confirm the result."
-            )
+        var captureAttempts = 0
+        var afterObservation: SnapshotObservation = SnapshotObservation.Unavailable("No post-action observation was captured.")
+        var verification: VerificationOutcome? = null
+        while (captureAttempts < config.postActionCaptureAttempts) {
+            captureAttempts += 1
+            if (captureAttempts > 1) environment.settle(config.postActionCaptureDelayMs)
+            afterObservation = environment.capture("Verify the action outcome.")
+            if (afterObservation is SnapshotObservation.Available && afterObservation.complete) {
+                val result = OutcomeVerifier.verify(proposal.tool.wire, freshPolicyProposal.expectedEffect, fresh, afterObservation)
+                verification = result
+                val screenChanged = afterObservation.screenFingerprint != fresh.screenFingerprint ||
+                    afterObservation.appPackage != fresh.appPackage ||
+                    afterObservation.nodes != fresh.nodes
+                if (result is VerificationOutcome.VerifiedSuccess || screenChanged) break
+            }
         }
-        val verification = OutcomeVerifier.verify(proposal.tool.wire, freshPolicyProposal.expectedEffect, fresh, afterObservation)
+        if (afterObservation !is SnapshotObservation.Available) {
+            val reason = (afterObservation as? SnapshotObservation.Unavailable)?.reason?.take(200)
+            environment.updateJournal(actionId, JournalState.OUTCOME_UNCERTAIN, detail = "Post-action interface unavailable: ${reason ?: "unknown reason"}.")
+            val base = if (grant != null) {
+                "I tapped the control, but I couldn't confirm the result. I won't repeat it without checking."
+            } else {
+                "I attempted the action, but I couldn't confirm the result."
+            }
+            return StepResult.Uncertain(if (reason.isNullOrBlank()) base else "$base ($reason)")
+        }
+        val finalVerification = verification
+            ?: OutcomeVerifier.verify(proposal.tool.wire, freshPolicyProposal.expectedEffect, fresh, afterObservation)
         environment.onBoundary(TaskBoundary.AFTER_VERIFY)
-        val finalState = when (verification) {
+        val finalState = when (finalVerification) {
             is VerificationOutcome.VerifiedSuccess -> JournalState.VERIFIED_SUCCESS
             is VerificationOutcome.VerifiedFailure -> JournalState.VERIFIED_FAILURE
             is VerificationOutcome.Uncertain -> JournalState.OUTCOME_UNCERTAIN
@@ -715,43 +741,62 @@ class TaskCoordinator(
             actionId,
             finalState,
             afterSnapshotId = afterObservation.snapshotId.value,
-            detail = when (verification) {
-                is VerificationOutcome.VerifiedSuccess -> verification.spokenSummary
-                is VerificationOutcome.VerifiedFailure -> verification.reason
-                is VerificationOutcome.Uncertain -> verification.reason
+            detail = when (finalVerification) {
+                is VerificationOutcome.VerifiedSuccess -> finalVerification.spokenSummary
+                is VerificationOutcome.VerifiedFailure -> finalVerification.reason
+                is VerificationOutcome.Uncertain -> finalVerification.reason
             },
         )
 
         if (guard.isCancelled()) {
-            val (summary, effectState) = when (verification) {
+            val (summary, effectState) = when (finalVerification) {
                 is VerificationOutcome.VerifiedSuccess -> {
-                    val text = if (verification.deliveryStatus != null) {
+                    val text = if (finalVerification.deliveryStatus != null) {
                         "I stopped the remaining steps. The message had already been sent."
                     } else {
-                        "I stopped the remaining steps. ${verification.spokenSummary}"
+                        "I stopped the remaining steps. ${finalVerification.spokenSummary}"
                     }
                     text to "verified_effect"
                 }
-                is VerificationOutcome.VerifiedFailure -> "I stopped. The action did not succeed: ${verification.reason}" to "verified_failure"
+                is VerificationOutcome.VerifiedFailure -> "I stopped. The action did not succeed: ${finalVerification.reason}" to "verified_failure"
                 is VerificationOutcome.Uncertain -> "I stopped. I can't confirm whether the action went through." to "uncertain"
             }
             return StepResult.Cancelled(summary, effectState)
         }
 
-        return when (verification) {
+        return when (finalVerification) {
             is VerificationOutcome.VerifiedSuccess -> StepResult.Verified(
                 VerifiedAction(
                     actionId = actionId,
                     tool = tool,
-                    summary = verification.spokenSummary,
-                    deliveryStatus = verification.deliveryStatus,
+                    summary = finalVerification.spokenSummary,
+                    deliveryStatus = finalVerification.deliveryStatus,
                 )
             )
             is VerificationOutcome.VerifiedFailure -> StepResult.VerifiedFailure(
-                reason = verification.reason,
+                reason = finalVerification.reason,
                 sensitive = grant != null,
             )
-            is VerificationOutcome.Uncertain -> StepResult.Uncertain(verification.reason)
+            is VerificationOutcome.Uncertain -> StepResult.Uncertain(finalVerification.reason)
+        }
+    }
+
+    private fun fallbackNarration(
+        tool: GenericTool,
+        proposal: dev.droidive.core.protocol.ExecutionProposal,
+        targetNode: ObservedNode?,
+    ): String {
+        val targetLabel = targetNode?.label?.trim()?.takeIf { it.isNotEmpty() }
+            ?: targetNode?.text?.trim()?.takeIf { it.isNotEmpty() }
+        return when (tool) {
+            GenericTool.OPEN_APP -> proposal.arguments.appLabel?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { "Opening ${it.take(80)}." } ?: "Opening the app."
+            GenericTool.TAP -> targetLabel?.let { "Tapping ${it.take(80)}." } ?: "Tapping the control."
+            GenericTool.TYPE -> targetLabel?.let { "Typing into ${it.take(80)}." } ?: "Typing."
+            GenericTool.SCROLL -> "Scrolling the screen."
+            GenericTool.NAVIGATE_BACK -> "Going back."
+            GenericTool.GO_HOME -> "Going to the home screen."
+            else -> ""
         }
     }
 

@@ -58,6 +58,17 @@ class ToolContractsTest {
     }
 
     @Test
+    fun actionNarrationIsParsedAndTrimmed() {
+        val withNarration = validType.replace(
+            "\"evidenceRefs\": [\"n1\", \"n2\"]",
+            "\"evidenceRefs\": [\"n1\", \"n2\"], \"narration\": \"  Typing the draft message.  \"",
+        )
+        val parsed = ExecutionProposalParser.parse(withNarration)
+        assertTrue(parsed is ProposalParseResult.Valid)
+        assertEquals("Typing the draft message.", (parsed as ProposalParseResult.Valid).proposal.narration)
+    }
+
+    @Test
     fun oversizedOrMalformedProposalsAreRejectedBeforeDispatch() {
         val huge = validType.replace("I'll be there in twenty minutes.", "x".repeat(20_000))
         val result = ExecutionProposalParser.parse(huge)

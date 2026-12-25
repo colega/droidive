@@ -263,6 +263,7 @@ class OpenAiExecutionAgent(
             "If multiple targets are plausible, request clarification.\n" +
             "Distinguish drafting from sending.\n" +
             "Describe the expected observable effect and proposed risk.\n" +
+            "For each user-visible action, put a short present-tense narration in proposal.narration telling the user what you are about to do, based on the current screen and action (for example: opening the new contact screen, filling the name field, saving the contact). Do not claim success before it is verified.\n" +
             "Never represent your own decision as user approval.\n" +
             "If the interface cannot support a task after reasonable attempts, request help or defer.\n" +
             "Return only one valid JSON object matching the schema; no markdown fences or prose."
@@ -301,7 +302,8 @@ class OpenAiExecutionAgent(
                         "value": {"type": "string"}
                       }
                     },
-                    "evidenceRefs": {"type": "array", "items": {"type": "string"}}
+                    "evidenceRefs": {"type": "array", "items": {"type": "string"}},
+                    "narration": {"type": "string"}
                   }
                 },
                 "summary": {"type": "string"},

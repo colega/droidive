@@ -539,6 +539,66 @@ class TaskCoordinatorTest {
     }
 
     @Test
+    fun postActionCaptureRetriesTransientUnavailableAndIncompleteSnapshots() = runBlocking {
+        val initial = Fixtures.snapshot(conversationMessage = "", fingerprint = "fp-draft")
+        val after = Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-after")
+        val env = SimEnvironment(initial)
+        var dispatched = false
+        var postCaptures = 0
+        env.dispatchBehavior = { _, sim ->
+            dispatched = true
+            sim.current = after
+            DispatchResult.Attempted(true)
+        }
+        env.captureHook = {
+            if (!dispatched) {
+                env.current
+            } else {
+                postCaptures += 1
+                when (postCaptures) {
+                    1 -> SnapshotObservation.Unavailable("Screen transition in progress.")
+                    2 -> after.copy(complete = false)
+                    else -> after
+                }
+            }
+        }
+        val agent = ScriptedAgent(
+            AgentDecision.Action(Fixtures.typeDraftProposal()),
+            AgentDecision.GoalVerified("The draft is ready."),
+        )
+        val outcome = coordinator(env, agent, ScriptedInteraction()).run(
+            Fixtures.request(Fixtures.draftScope()),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(outcome is TaskOutcome.Succeeded)
+        assertTrue("Expected several post-action captures, got $postCaptures", postCaptures >= 3)
+        assertEquals(1, env.dispatches.size)
+        assertEquals(JournalState.VERIFIED_SUCCESS, env.journal.all().single().state)
+    }
+
+    @Test
+    fun mutationActionNarrationIsReportedAsProgressBeforeExecution() = runBlocking {
+        val env = SimEnvironment(Fixtures.snapshot(conversationMessage = "", fingerprint = "fp-draft"))
+        env.dispatchBehavior = { request, sim ->
+            if (request.proposal.tool.wire == "type") {
+                sim.current = Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-after")
+            }
+            DispatchResult.Attempted(true)
+        }
+        val interaction = ScriptedInteraction()
+        val agent = ScriptedAgent(
+            AgentDecision.Action(Fixtures.typeDraftProposal().copy(narration = "Filling the message field.")),
+            AgentDecision.GoalVerified("The draft is ready."),
+        )
+        val outcome = coordinator(env, agent, interaction).run(
+            Fixtures.request(Fixtures.draftScope()),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(outcome is TaskOutcome.Succeeded)
+        assertEquals(listOf("Filling the message field."), interaction.progress)
+    }
+
+    @Test
     fun ambiguousApprovalReplyIsRejectedWithoutDispatch() = runBlocking {
         val env = SimEnvironment(Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-draft"))
         val agent = ScriptedAgent(AgentDecision.Action(Fixtures.sendProposal()))

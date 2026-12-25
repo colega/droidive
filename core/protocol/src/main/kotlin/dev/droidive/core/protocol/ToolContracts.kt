@@ -127,6 +127,7 @@ data class ExecutionProposal(
     val proposedRisk: ProposedRisk,
     val expectedEffect: ExpectedEffect?,
     val evidenceRefs: List<String>,
+    val narration: String? = null,
 )
 
 sealed interface ProposalParseResult {
@@ -148,7 +149,7 @@ object ExecutionProposalParser {
 
     private val topLevelKeys = setOf(
         "schemaVersion", "taskId", "revision", "actionId", "snapshotId", "tool",
-        "arguments", "proposedRisk", "expectedEffect", "evidenceRefs",
+        "arguments", "proposedRisk", "expectedEffect", "evidenceRefs", "narration",
     )
 
     private val effectKeys = setOf("kind", "recipient", "channel", "text", "description", "value")
@@ -270,6 +271,7 @@ object ExecutionProposalParser {
         } ?: emptyList()
 
         val actionId = obj["actionId"]?.jsonPrimitiveOrNull()?.contentOrNull()?.takeIf { it.length <= 120 }
+        val narration = safeString(obj, "narration", 300)?.trim()?.takeIf { it.isNotBlank() }
 
         return ProposalParseResult.Valid(
             ExecutionProposal(
@@ -283,6 +285,7 @@ object ExecutionProposalParser {
                 proposedRisk = proposedRisk,
                 expectedEffect = effect,
                 evidenceRefs = evidenceRefs,
+                narration = narration,
             )
         )
     }
