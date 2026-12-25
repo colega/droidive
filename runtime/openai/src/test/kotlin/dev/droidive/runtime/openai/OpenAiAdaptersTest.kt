@@ -345,12 +345,14 @@ class OpenAiAdaptersTest {
         }
         server.enqueue(MockResponse().setResponseCode(200).setBody(response))
         val recorded = mutableListOf<UsageObservation>()
+        val diagnostics = mutableListOf<String>()
         val agent = OpenAiExecutionAgent(
             credentialProvider = { "synthetic-key" },
             client = OpenAiResponsesClient(baseUrl = baseUrl()),
             usageRecorder = { recorded.add(it) },
             sessionIdProvider = { SessionId("session-1") },
             connectionIdProvider = { ConnectionId("connection-1") },
+            diagnosticRecorder = { diagnostics.add(it) },
         )
         val snapshot = SnapshotObservation.Available(
             snapshotId = SnapshotId("snapshot-1"),
@@ -394,6 +396,13 @@ class OpenAiAdaptersTest {
         val ledger = CostLedger(PricingCatalogs.published())
         ledger.reconcile(usage)
         assertEquals(0, ledger.total().totalUsd.compareTo(BigDecimal("0.001065")))
+        val trace = diagnostics.joinToString("\n")
+        assertTrue(trace.contains("request task=task-1 rev=1"))
+        assertTrue(trace.contains("proposal.evidenceRefs=[\"n2\"]"))
+        assertTrue(trace.contains("proposal.args={nodeRef=n2, text=<redacted 5 chars>, mode=replace}"))
+        assertTrue(trace.contains("narration=Typing the draft message."))
+        assertFalse(trace.contains("Hello"))
+        assertFalse(trace.contains("synthetic-key"))
     }
 
     @Test

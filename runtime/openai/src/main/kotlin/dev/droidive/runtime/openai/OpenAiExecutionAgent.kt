@@ -39,6 +39,7 @@ class OpenAiExecutionAgent(
     private val wallClock: WallClock = WallClock { java.time.Instant.now() },
     private val provider: String = "openai",
     private val pricingVersion: String? = "openai-2026-12-25",
+    private val diagnosticRecorder: (String) -> Unit = {},
 ) : ExecutionAgent {
     private val counter = AtomicLong(0)
 
@@ -63,6 +64,12 @@ class OpenAiExecutionAgent(
             }
             put("untrusted_screen_snapshot", snapshotJson)
         }
+        diagnostic(
+            "request task=${request.taskId.value} rev=${request.revision.value} " +
+                "goal=${request.goal.take(120)} snapshot=${describeSnapshot(request.snapshot)} " +
+                "feedback=${request.feedback?.take(200)} verified=${request.verifiedActions.size} " +
+                "clarifications=${request.clarifications.size}"
+        )
         var validationFeedback: String? = null
         var lastFailure: AgentDecision.Failed? = null
         for (attempt in 0..MAX_FORMAT_RETRIES) {
@@ -83,10 +90,18 @@ class OpenAiExecutionAgent(
                 DECISION_SCHEMA,
             )
             when (result) {
-                is ResponsesApiResult.Failure -> return AgentDecision.Failed(result.sanitizedMessage)
+                is ResponsesApiResult.Failure -> {
+                    diagnostic("attempt=${attempt + 1} providerFailure category=${result.category} message=${result.sanitizedMessage.take(200)}")
+                    return AgentDecision.Failed(result.sanitizedMessage)
+                }
                 is ResponsesApiResult.Success -> {
                     recordUsage(request, result.responseId, result.tokenUsage)
                     val decision = parseDecision(result.jsonText)
+                    diagnostic(
+                        "attempt=${attempt + 1} responseId=${result.responseId} " +
+                            "outputChars=${result.jsonText?.length ?: 0} ${describeModelResponse(result.jsonText)} " +
+                            "decision=${describeDecision(decision)}"
+                    )
                     if (decision !is AgentDecision.Failed || !isRecoverableFormatFailure(decision.reason)) {
                         return decision
                     }
@@ -110,6 +125,75 @@ class OpenAiExecutionAgent(
             reason.startsWith("The action proposal was rejected: Invalid node reference") ||
             reason.startsWith("The action proposal was rejected: expectedEffect") ||
             reason.startsWith("The completion assessment is missing a summary")
+
+    private fun diagnostic(message: String) {
+        try {
+            diagnosticRecorder(message.replace('\n', ' ').take(700))
+        } catch (_: Exception) {
+            // Diagnostics must never alter task execution.
+        }
+    }
+
+    private fun describeSnapshot(observation: SnapshotObservation?): String = when (observation) {
+        null -> "none"
+        is SnapshotObservation.Unavailable -> "unavailable:${observation.reason.take(120)}"
+        is SnapshotObservation.Available ->
+            "${observation.snapshotId.value} app=${observation.appPackage} gen=${observation.generation} " +
+                "complete=${observation.complete} nodes=${observation.nodes.size} fp=${observation.screenFingerprint.take(16)}"
+    }
+
+    private fun describeDecision(decision: AgentDecision): String = when (decision) {
+        is AgentDecision.Action -> "action tool=${decision.proposal.tool.wire}"
+        is AgentDecision.Clarification -> "clarification"
+        is AgentDecision.Defer -> "defer"
+        is AgentDecision.GoalVerified -> "goal_verified"
+        is AgentDecision.Failed -> "failed:${decision.reason.take(180)}"
+    }
+
+    private fun describeModelResponse(text: String?): String {
+        if (text.isNullOrBlank()) return "response=empty"
+        val root = extractJsonObject(text)
+            ?: return "response=unparseable snippet=${text.replace(Regex("\\s+"), " ").take(480)}"
+        val type = (root["type"] as? JsonPrimitive)?.content ?: "?"
+        val parts = mutableListOf("type=$type")
+        val proposal = root["proposal"] as? JsonObject
+        if (proposal != null) {
+            parts += "proposal.tool=${(proposal["tool"] as? JsonPrimitive)?.content ?: "?"}"
+            parts += "proposal.taskId=${(proposal["taskId"] as? JsonPrimitive)?.content ?: "?"}"
+            parts += "proposal.revision=${(proposal["revision"] as? JsonPrimitive)?.content ?: "?"}"
+            parts += "proposal.snapshotId=${(proposal["snapshotId"] as? JsonPrimitive)?.content ?: "?"}"
+            parts += "proposal.risk=${(proposal["proposedRisk"] as? JsonPrimitive)?.content ?: "?"}"
+            parts += "proposal.args=${summarizeArguments(proposal["arguments"] as? JsonObject)}"
+            parts += "proposal.evidenceRefs=${(proposal["evidenceRefs"] as? JsonArray)?.toString() ?: "[]"}"
+            (proposal["narration"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let {
+                parts += "narration=${it.take(160)}"
+            }
+            (proposal["expectedEffect"] as? JsonObject)?.let { effect ->
+                parts += "effect.kind=${(effect["kind"] as? JsonPrimitive)?.content ?: "?"}"
+                (effect["description"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let {
+                    parts += "effect.description=${it.take(100)}"
+                }
+            }
+        } else {
+            (root["summary"] as? JsonPrimitive)?.content?.let { parts += "summary=${it.take(180)}" }
+            (root["reason"] as? JsonPrimitive)?.content?.let { parts += "reason=${it.take(180)}" }
+            (root["evidenceRefs"] as? JsonArray)?.let { parts += "evidenceRefs=$it" }
+        }
+        return parts.joinToString(" ")
+    }
+
+    private fun summarizeArguments(args: JsonObject?): String {
+        if (args == null) return "{}"
+        return args.entries.joinToString(", ", "{", "}") { (key, value) ->
+            val rendered = if (key == "text") {
+                val content = (value as? JsonPrimitive)?.content ?: value.toString()
+                "<redacted ${content.length} chars>"
+            } else {
+                ((value as? JsonPrimitive)?.content ?: value.toString()).replace('\n', ' ').take(100)
+            }
+            "$key=$rendered"
+        }
+    }
 
     private suspend fun recordUsage(request: ExecutionRequest, responseId: String?, usage: TokenUsage?) {
         if (usage == null) return

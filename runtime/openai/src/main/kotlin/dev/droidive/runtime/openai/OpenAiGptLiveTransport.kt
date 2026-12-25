@@ -29,6 +29,7 @@ class OpenAiGptLiveTransport(
     private val credentialProvider: suspend () -> String?,
     private val client: OkHttpClient = defaultClient(),
     private val endpoint: String = GptLiveProtocol.DEFAULT_ENDPOINT,
+    private val diagnosticRecorder: (String) -> Unit = {},
 ) : VoiceTransport {
     private val channel = Channel<VoiceEvent>(capacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val events: Flow<VoiceEvent> = channel.receiveAsFlow()
@@ -61,6 +62,7 @@ class OpenAiGptLiveTransport(
         this.closedByClient = false
         this.finalUsageSeconds = null
         this.suppressOutputUntilNextUserTurn = false
+        diagnostic("connect endpoint=$endpoint connectionId=$connectionId")
         val deferred = CompletableDeferred<ConnectionResult>()
         connectedDeferred = deferred
         closeDeferred = CompletableDeferred()
@@ -100,6 +102,11 @@ class OpenAiGptLiveTransport(
 
     override suspend fun submitContext(update: VoiceContextUpdate) {
         if (!ready || closedByClient) return
+        diagnostic(
+            "sent context summary=${update.summary?.replace('\n', ' ')?.take(120) ?: "-"} " +
+                "pending=${update.pendingTaskSummary?.take(80) ?: "-"} " +
+                "verified=${update.verifiedResults.size} gap=${update.gapMarker?.take(80) ?: "-"}"
+        )
         webSocket?.send(GptLiveProtocol.buildContextUpdate(update))
     }
 
@@ -112,6 +119,7 @@ class OpenAiGptLiveTransport(
     }
 
     override suspend fun close(graceful: Boolean): Long? {
+        diagnostic("close graceful=$graceful")
         closedByClient = true
         ready = false
         val socket = webSocket
@@ -126,6 +134,28 @@ class OpenAiGptLiveTransport(
 
     private fun emit(event: VoiceEvent) {
         channel.trySend(event)
+    }
+
+    private fun diagnostic(message: String) {
+        try {
+            diagnosticRecorder(message.replace('\n', ' ').take(500))
+        } catch (_: Exception) {
+            // Diagnostics must never affect the live session.
+        }
+    }
+
+    private fun describeInbound(event: VoiceEvent): String? = when (event) {
+        is VoiceEvent.AssistantAudioDelta -> null
+        is VoiceEvent.AssistantTextDelta, is VoiceEvent.UserTextDelta -> null
+        is VoiceEvent.SessionReady ->
+            "SessionReady providerSessionId=${event.providerSessionId ?: "-"} model=${event.resolvedModel ?: "-"}"
+        is VoiceEvent.UserTurnComplete ->
+            "UserTurnComplete turn=${event.turnId.value} finalized=${event.finalized}"
+        is VoiceEvent.SessionClosed ->
+            "SessionClosed graceful=${event.graceful} activeSeconds=${event.activeSeconds ?: "-"}"
+        is VoiceEvent.ProviderError ->
+            "ProviderError category=${event.category} recoverable=${event.recoverable} message=${event.message.take(200)}"
+        else -> event.javaClass.simpleName
     }
 
     private fun fail(category: FailureCategory, message: String, retryable: Boolean) {
@@ -146,6 +176,7 @@ class OpenAiGptLiveTransport(
     private val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             val currentConfig = config ?: return
+            diagnostic("sent session.start connectionId=$activeConnectionId")
             webSocket.send(GptLiveProtocol.buildSessionStart(currentConfig, activeConnectionId))
         }
 
@@ -156,6 +187,7 @@ class OpenAiGptLiveTransport(
             val currentDecoder = decoder ?: return
             val events = currentDecoder.decode(text, System.currentTimeMillis())
             for (event in events) {
+                describeInbound(event)?.let { diagnostic("recv $it") }
                 when (event) {
                     is VoiceEvent.SessionReady -> {
                         emit(event)
@@ -213,6 +245,7 @@ class OpenAiGptLiveTransport(
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            diagnostic("socket closed code=$code reason=${reason.replace('\n', ' ').take(120)}")
             ready = false
             connectedDeferred?.let { deferred ->
                 if (!deferred.isCompleted) {
@@ -255,6 +288,7 @@ class OpenAiGptLiveTransport(
                 FailureCategory.RATE_LIMITED -> "The voice provider is rate limiting this connection."
                 else -> "The connection to the voice provider was interrupted."
             }
+            diagnostic("websocket failure status=${status ?: "-"} category=$category message=$message")
             fail(category, message, retryable)
             closeDeferred?.let { deferred -> if (!deferred.isCompleted) deferred.complete(Unit) }
         }

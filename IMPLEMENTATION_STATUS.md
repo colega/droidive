@@ -26,6 +26,8 @@
 
 **Passing test counts:** `:core:domain` 28, `:core:protocol` 14, `:runtime:execution` 22, `:runtime:session` 16, `:runtime:memory` 7, `:runtime:openai` 26, `:runtime:audio` 6.
 
+**Debug FLAG diagnostics:** debug-only reports include transcript, activity, bounded sanitized snapshot excerpts, sanitized execution request/response summaries, voice event summaries, dispatch/journal/outcome trace, and provider status. Raw audio, credentials, full provider prompts/envelopes, and raw platform accessibility trees are intentionally excluded.
+
 ## Task status
 
 Statuses: VERIFIED means the recorded automated check(s) passed; IMPLEMENTED means production code exists and compiles but a named device/emulator/live check has not run; BLOCKED/REQUIRES_HUMAN_VALIDATION as noted.

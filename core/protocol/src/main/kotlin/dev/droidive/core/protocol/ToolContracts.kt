@@ -264,11 +264,15 @@ object ExecutionProposalParser {
             if (array.size > MAX_EVIDENCE_REFS) return ProposalParseResult.Rejected("Too many evidence references.")
             val refs = array.map { element ->
                 val value = element.jsonPrimitiveOrNull()?.contentOrNull()
-                    ?: return ProposalParseResult.Rejected("Invalid evidence reference.")
+                    ?: return ProposalParseResult.Rejected("Invalid evidence reference: non-string value.")
                 val valid = nodeRefPattern.matches(value) ||
                     snapshotPattern.matches(value) ||
                     qualifiedNodeRefPattern.matches(value)
-                if (!valid) return ProposalParseResult.Rejected("Invalid evidence reference.")
+                if (!valid) {
+                    return ProposalParseResult.Rejected(
+                        "Invalid evidence reference '${value.replace('\n', ' ').take(80)}'."
+                    )
+                }
                 value
             }
             refs

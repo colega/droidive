@@ -146,6 +146,7 @@ class AppContainer(val context: Context) {
         sessionId: SessionId,
         connectionId: ConnectionId,
         provider: ApiProvider,
+        diagnosticRecorder: (String) -> Unit = {},
         usageRecorder: suspend (UsageObservation) -> Unit,
     ): OpenAiExecutionAgent {
         val config = ProviderConfigs.forProvider(provider)
@@ -158,6 +159,7 @@ class AppContainer(val context: Context) {
             connectionIdProvider = { connectionId },
             provider = config.usageProvider,
             pricingVersion = config.pricingVersion,
+            diagnosticRecorder = diagnosticRecorder,
         )
     }
 

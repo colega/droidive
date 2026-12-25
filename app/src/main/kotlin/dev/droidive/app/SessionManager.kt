@@ -100,6 +100,8 @@ class SessionManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val debugFlagEnabled = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private val debugTrace = ArrayDeque<String>()
+    private val debugTraceLock = Any()
     private val _state = MutableStateFlow(
         ConversationUiState(
             sessionActive = false,
@@ -195,6 +197,7 @@ class SessionManager(
             collectorJobs.clear()
             reconnectPlanner.reset()
             approvals = ApprovalManager()
+            synchronized(debugTraceLock) { debugTrace.clear() }
             captureFrames = 0L
             capturePeakWindow = 0
             lastCaptureUiUpdateAt = 0L
@@ -265,6 +268,7 @@ class SessionManager(
                 .format(Instant.now())
             val state = _state.value
             val credential = container.credentialVault.view()
+            val journal = runCatching { container.taskJournal.all() }.getOrDefault(emptyList())
             val report = buildString {
                 appendLine("DroiDive debug flag report")
                 appendLine("capturedAtUtc=${Instant.now()}")
@@ -300,6 +304,23 @@ class SessionManager(
                 }
                 appendLine("--- activity ---")
                 state.activity.forEach { appendLine(it) }
+                appendLine("--- diagnostics ---")
+                synchronized(debugTraceLock) {
+                    if (debugTrace.isEmpty()) appendLine("(none)") else debugTrace.forEach { appendLine(it) }
+                }
+                appendLine("--- action journal ---")
+                if (journal.isEmpty()) {
+                    appendLine("(none)")
+                } else {
+                    journal.takeLast(40).forEach { record ->
+                        appendLine(
+                            "${record.createdAtUtc} action=${record.actionId.value} task=${record.taskId.value} " +
+                                "rev=${record.revision.value} tool=${record.tool.wire} state=${record.state} " +
+                                "before=${record.beforeSnapshotId ?: "-"} after=${record.afterSnapshotId ?: "-"} " +
+                                "detail=${record.outcomeDetail?.replace('\n', ' ')?.take(160) ?: "-"}"
+                        )
+                    }
+                }
             }
             val file = File(dir, "flag-$stamp.txt")
             file.writeText(report)
@@ -401,6 +422,7 @@ class SessionManager(
         transport = OpenAiGptLiveTransport(
             credentialProvider = { container.credentialVault.load() },
             endpoint = providerConfig.voiceEndpoint,
+            diagnosticRecorder = { line -> appendDiagnostic("voice", line) },
         )
         container.usageManager.ensureLoaded()
         refreshCostState()
@@ -754,7 +776,7 @@ class SessionManager(
     }
 
     private suspend fun handleReadOnlyInspection() {
-        val observation = container.screenCollector.capture("Read-only screen inspection.")
+        val observation = captureWithDiagnostics("Read-only screen inspection.")
         val summary = when (observation) {
             is SnapshotObservation.Unavailable -> "I can't inspect the screen right now: ${observation.reason}"
             is SnapshotObservation.Available -> {
@@ -864,12 +886,25 @@ class SessionManager(
             scope = taskScopeModel,
             advisoryMemories = memories,
         )
+        appendDiagnostic(
+            "task",
+            "requested task=${request.taskId.value} rev=${revision.value} goal=${goal.take(160)} " +
+                "allowed=${taskScopeModel.allowedEffects.joinToString(",")} " +
+                "recipient=${taskScopeModel.intendedRecipient?.take(80) ?: "-"} " +
+                "contentChars=${taskScopeModel.intendedContent?.length ?: 0} memories=${memories.size}",
+        )
         _state.update { it.copy(taskState = "OBSERVING") }
         val interaction = SessionTaskInteraction()
-        val agent = container.createExecutionAgent(sessionId!!, connectionId!!, providerConfig.provider) { observation ->
-            container.usageManager.record(observation)
-            refreshCostState()
-        }
+        val agent = container.createExecutionAgent(
+            sessionId = sessionId!!,
+            connectionId = connectionId!!,
+            provider = providerConfig.provider,
+            diagnosticRecorder = { line -> appendDiagnostic("exec", line) },
+            usageRecorder = { observation ->
+                container.usageManager.record(observation)
+                refreshCostState()
+            },
+        )
         val coordinator = TaskCoordinator(
             environment = createTaskEnvironment(),
             agent = agent,
@@ -938,9 +973,26 @@ class SessionManager(
     }
 
     private fun createTaskEnvironment(): TaskEnvironment = object : TaskEnvironment {
-        override suspend fun capture(reason: String): SnapshotObservation = container.screenCollector.capture(reason)
+        override suspend fun capture(reason: String): SnapshotObservation = captureWithDiagnostics(reason)
 
-        override suspend fun dispatch(request: ActionDispatchRequest): DispatchResult = container.actionExecutor.dispatch(request)
+        override suspend fun dispatch(request: ActionDispatchRequest): DispatchResult {
+            appendDiagnostic(
+                "dispatch",
+                "action=${request.actionId.value} tool=${request.proposal.tool.wire} " +
+                    "args=${summarizeProposalArguments(request)} snapshot=${request.snapshot.snapshotId.value} " +
+                    "target=${request.target?.ref ?: request.nodeRef ?: "-"} " +
+                    "narration=${request.proposal.narration?.take(160) ?: "-"}"
+            )
+            val result = container.actionExecutor.dispatch(request)
+            val summary = when (result) {
+                is DispatchResult.Attempted ->
+                    "Attempted apiAccepted=${result.apiAccepted} detail=${result.sanitizedDetail?.take(160) ?: "-"}"
+                is DispatchResult.Rejected -> "Rejected reason=${result.reason.take(160)}"
+                is DispatchResult.NotAttempted -> "NotAttempted reason=${result.reason.take(160)}"
+            }
+            appendDiagnostic("dispatch", "action=${request.actionId.value} result=$summary")
+            return result
+        }
 
         override suspend fun settle(ms: Long) {
             delay(ms)
@@ -973,6 +1025,10 @@ class SessionManager(
             detail: String?,
         ) {
             container.taskJournal.update(actionId, state, afterSnapshotId, detail, Instant.now())
+            appendDiagnostic(
+                "journal",
+                "action=${actionId.value} state=$state after=${afterSnapshotId ?: "-"} detail=${detail?.take(160) ?: "-"}",
+            )
         }
 
         override suspend fun unresolvedActions(): List<ActionJournalRecord> = container.taskJournal.incomplete()
@@ -996,6 +1052,68 @@ class SessionManager(
         val stamp = "${(totalSeconds / 60).toString().padStart(2, '0')}:${(totalSeconds % 60).toString().padStart(2, '0')}"
         val entry = "$stamp  ${label.take(140)}"
         _state.update { it.copy(activity = (listOf(entry) + it.activity).take(100)) }
+    }
+
+    private suspend fun captureWithDiagnostics(reason: String): SnapshotObservation {
+        val observation = container.screenCollector.capture(reason)
+        recordSnapshotDiagnostic(reason, observation)
+        return observation
+    }
+
+    private fun recordSnapshotDiagnostic(reason: String, observation: SnapshotObservation) {
+        when (observation) {
+            is SnapshotObservation.Unavailable -> appendDiagnostic(
+                "snapshot",
+                "reason=${reason.take(100)} unavailable=${observation.reason.take(200)}",
+            )
+            is SnapshotObservation.Available -> {
+                appendDiagnostic(
+                    "snapshot",
+                    "reason=${reason.take(100)} id=${observation.snapshotId.value} app=${observation.appPackage} " +
+                        "window=${observation.windowId} gen=${observation.generation} complete=${observation.complete} " +
+                        "nodes=${observation.nodes.size} fp=${observation.screenFingerprint.take(24)}",
+                )
+                val limit = 60
+                observation.nodes.take(limit).forEach { node ->
+                    val label = node.label?.replace('\n', ' ')?.take(100).orEmpty()
+                    val text = node.text?.replace('\n', ' ')?.take(100).orEmpty()
+                    appendDiagnostic(
+                        "node",
+                        "  ${node.ref} role=${node.role} label=\"$label\" text=\"$text\" " +
+                            "editable=${node.editable} enabled=${node.enabled} actions=${node.actions.joinToString(",")}",
+                    )
+                }
+                if (observation.nodes.size > limit) {
+                    appendDiagnostic("node", "  ... ${observation.nodes.size - limit} more nodes omitted")
+                }
+            }
+        }
+    }
+
+    private fun summarizeProposalArguments(request: ActionDispatchRequest): String {
+        val arguments = request.proposal.arguments
+        val parts = mutableListOf<String>()
+        arguments.nodeRef?.let { parts += "nodeRef=$it" }
+        arguments.text?.let { parts += "text=<${it.length} chars>" }
+        arguments.mode?.let { parts += "mode=$it" }
+        arguments.direction?.let { parts += "direction=$it" }
+        arguments.appLabel?.let { parts += "appLabel=${it.take(60)}" }
+        arguments.query?.let { parts += "query=${it.take(60)}" }
+        arguments.reason?.let { parts += "reason=${it.take(100)}" }
+        arguments.question?.let { parts += "question=${it.take(100)}" }
+        arguments.actionId?.let { parts += "actionId=$it" }
+        return parts.joinToString(" ").ifBlank { "{}" }
+    }
+
+    private fun appendDiagnostic(category: String, detail: String) {
+        if (!debugFlagEnabled || detail.isBlank()) return
+        val totalSeconds = if (startedAtRealtime > 0L) elapsedSinceStart() / 1_000 else 0L
+        val stamp = "${(totalSeconds / 60).toString().padStart(2, '0')}:${(totalSeconds % 60).toString().padStart(2, '0')}"
+        val line = "$stamp  [${category.take(16)}] ${detail.replace('\n', ' ').take(700)}"
+        synchronized(debugTraceLock) {
+            debugTrace.addLast(line)
+            while (debugTrace.size > 400) debugTrace.removeFirst()
+        }
     }
 
     private fun pcmPeak(pcm: ByteArray): Int {
@@ -1165,14 +1283,17 @@ class SessionManager(
 
         override suspend fun presentConfirmation(prompt: String, promptId: ApprovalId): ConfirmationExchange {
             _state.update { it.copy(pendingPrompt = prompt, statusMessage = "Waiting for your confirmation.") }
+            appendDiagnostic("approval", "prompt=${prompt.replace('\n', ' ').take(240)}")
             val promptSequence = userTurnCounter
             val presented = container.confirmationPresenter.present(prompt)
             val presentedAt = SystemClock.elapsedRealtime()
             if (!presented) {
+                appendDiagnostic("approval", "prompt presented=false")
                 _state.update { it.copy(pendingPrompt = null) }
                 return ConfirmationExchange(false, promptSequence, null)
             }
             val reply = awaitSpeechAfter(presentedAt, timeoutMs = 30_000)
+            appendDiagnostic("approval", "reply=${reply?.text?.replace('\n', ' ')?.take(160) ?: "(none)"}")
             _state.update { it.copy(pendingPrompt = null) }
             return ConfirmationExchange(
                 promptFullyPresented = true,
@@ -1185,10 +1306,12 @@ class SessionManager(
             if (text.isBlank()) return
             _state.update { it.copy(statusMessage = text) }
             appendActivity("Progress: ${text.take(120)}")
+            appendDiagnostic("progress", text.take(240))
             container.confirmationPresenter.speakInformational(text)
         }
 
         override suspend fun reportOutcome(text: String, kind: String) {
+            appendDiagnostic("outcome", "kind=$kind text=${text.replace('\n', ' ').take(320)}")
             _state.update {
                 it.copy(
                     statusMessage = text,

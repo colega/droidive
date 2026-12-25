@@ -81,7 +81,9 @@ class ToolContractsTest {
             (parsed as ProposalParseResult.Valid).proposal.evidenceRefs,
         )
         val invalid = validType.replace("\"evidenceRefs\": [\"n1\", \"n2\"]", "\"evidenceRefs\": [\"Phone app\"]")
-        assertTrue(ExecutionProposalParser.parse(invalid) is ProposalParseResult.Rejected)
+        val rejected = ExecutionProposalParser.parse(invalid)
+        assertTrue(rejected is ProposalParseResult.Rejected)
+        assertTrue((rejected as ProposalParseResult.Rejected).reason.contains("Phone app"))
     }
 
     @Test

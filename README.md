@@ -50,6 +50,8 @@ On a device or emulator:
 
 No automatic wake-word or Bluetooth-button activation exists. No capture starts after process death or reboot.
 
+Debug builds expose a **FLAG** control (in the app and floating overlay) that stops the session and writes an app-private `files/debug_flags/flag-<timestamp>.txt` report. It contains the current session transcript, activity log, bounded sanitized snapshot excerpts (up to 60 nodes per capture), sanitized execution request/decision diagnostics, voice-provider event summaries, dispatch/journal/outcome traces, and provider/credential status. Typed text is redacted from diagnostic arguments. It intentionally omits raw audio, credentials, full provider prompts/envelopes, and raw platform accessibility trees.
+
 ## Verification status
 
 Offline JVM verification passed on the current repository state: 119 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation (113 offline verification tests plus 6 audio tests). Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but the environment has no `/dev/kvm`; live device checks are tracked separately. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
