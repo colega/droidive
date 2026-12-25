@@ -9,7 +9,7 @@
 
 | Command | Last result |
 |---|---|
-| `./gradlew verifyOffline` | PASS — 113 JVM tests, 0 failures |
+| `./gradlew verifyOffline` | PASS — 114 JVM tests, 0 failures |
 | `./gradlew :runtime:audio:testDebugUnitTest` | PASS — 6 audio simulation tests |
 | `./gradlew :app:assembleDebug` | PASS — `app/build/outputs/apk/debug/app-debug.apk` (36 MB) |
 | `./gradlew :app:compileDebugAndroidTestKotlin` | PASS |
@@ -24,7 +24,7 @@
 
 **Git state:** local commits exist on `master` and `origin` is configured; no push credentials are stored in the repository.
 
-**Passing test counts:** `:core:domain` 28, `:core:protocol` 13, `:runtime:execution` 23, `:runtime:session` 16, `:runtime:memory` 7, `:runtime:openai` 26, `:runtime:audio` 6.
+**Passing test counts:** `:core:domain` 28, `:core:protocol` 13, `:runtime:execution` 24, `:runtime:session` 16, `:runtime:memory` 7, `:runtime:openai` 26, `:runtime:audio` 6.
 
 **Debug FLAG diagnostics:** debug-only reports include transcript, activity, bounded sanitized snapshot excerpts, sanitized execution request/response summaries, voice event summaries, dispatch/journal/outcome trace, and provider status. Raw audio, credentials, full provider prompts/envelopes, and raw platform accessibility trees are intentionally excluded.
 

@@ -70,6 +70,7 @@ class TaskCoordinator(
         var staleReplans = 0
         var planningFailures = 0
         var readOnlyVerifications = 0
+        var ungroundedGoalClaims = 0
         var iterations = 0
         val startedAt = environment.nowMs()
 
@@ -119,6 +120,15 @@ class TaskCoordinator(
                     return finish(TaskOutcome.Deferred(decision.reason))
                 }
                 is AgentDecision.GoalVerified -> {
+                    if (observation !is SnapshotObservation.Available) {
+                        ungroundedGoalClaims += 1
+                        feedback = "A goal cannot be verified without an observable screen snapshot. " +
+                            "Use go_home, navigate_back, open_app, or inspect_screen to reach the target screen, or defer."
+                        if (ungroundedGoalClaims > config.maxRepeatedPlanningFailures) {
+                            return finish(TaskOutcome.Failed("I couldn't verify the goal because no target screen was observable."))
+                        }
+                        continue
+                    }
                     val summary = decision.summary.ifBlank { "The task is complete." }
                     interaction.reportOutcome(summary, "success")
                     return finish(TaskOutcome.Succeeded(summary))

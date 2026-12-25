@@ -1055,8 +1055,13 @@ class SessionManager(
 
     private suspend fun captureWithDiagnostics(reason: String): SnapshotObservation {
         val observation = container.screenCollector.capture(reason)
-        recordSnapshotDiagnostic(reason, observation)
-        return observation
+        val filtered = if (observation is SnapshotObservation.Available && observation.appPackage == context.packageName) {
+            SnapshotObservation.Unavailable("The foreground window belongs to DroiDive; leave DroiDive to observe another application.")
+        } else {
+            observation
+        }
+        recordSnapshotDiagnostic(reason, filtered)
+        return filtered
     }
 
     private fun recordSnapshotDiagnostic(reason: String, observation: SnapshotObservation) {

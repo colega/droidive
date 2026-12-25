@@ -612,6 +612,42 @@ class TaskCoordinatorTest {
     }
 
     @Test
+    fun ungroundedGoalVerificationIsRejectedUntilSnapshotIsAvailable() = runBlocking {
+        val launcher = Fixtures.snapshot(snapshotNumber = 2, fingerprint = "fp-launcher")
+            .copy(appPackage = "com.google.android.apps.nexuslauncher")
+        val env = SimEnvironment(Fixtures.snapshot())
+        var captures = 0
+        env.captureHook = {
+            captures += 1
+            if (captures <= 2) {
+                SnapshotObservation.Unavailable("The foreground window belongs to DroiDive; leave DroiDive to observe another application.")
+            } else {
+                launcher
+            }
+        }
+        val interaction = ScriptedInteraction()
+        val agent = ScriptedAgent(
+            AgentDecision.GoalVerified("Already on the home screen."),
+            AgentDecision.Action(
+                Fixtures.proposal(
+                    tool = SemanticTool.GO_HOME,
+                    snapshotId = null,
+                    expectedEffect = ExpectedEffect(EffectKind.SCREEN_CHANGED),
+                )
+            ),
+            AgentDecision.GoalVerified("On the home screen."),
+        )
+        val outcome = coordinator(env, agent, interaction).run(
+            Fixtures.request(Fixtures.draftScope("Go home")),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(outcome is TaskOutcome.Succeeded)
+        assertTrue(agent.requests[1].feedback?.contains("cannot be verified") == true)
+        assertEquals(1, env.dispatches.size)
+        assertEquals("go_home", env.dispatches.single().proposal.tool.wire)
+    }
+
+    @Test
     fun nodeTargetedActionStillRequiresSnapshot() = runBlocking {
         val env = SimEnvironment(Fixtures.snapshot())
         env.captureHook = { SnapshotObservation.Unavailable("No accessible application window is currently active.") }
