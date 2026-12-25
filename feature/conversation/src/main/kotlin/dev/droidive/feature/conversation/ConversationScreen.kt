@@ -41,6 +41,11 @@ data class ConversationUiState(
     val canStart: Boolean,
     val startBlockedReason: String? = null,
     val accessibilityNotice: String? = null,
+    val inputFrames: Long = 0,
+    val inputLevel: Int = 0,
+    val outputAudioBytes: Long = 0,
+    val outputAudioLevel: Int = 0,
+    val activity: List<String> = emptyList(),
 )
 
 data class ConversationCallbacks(
@@ -78,6 +83,15 @@ fun ConversationScreen(state: ConversationUiState, callbacks: ConversationCallba
                 }
                 Text("Task: ${state.taskState}", style = MaterialTheme.typography.bodySmall)
                 Text("Audio route: ${state.audioRoute}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Mic capture: ${if (state.sessionActive && state.inputFrames > 0) "active" else if (state.sessionActive) "starting" else "idle"} · " +
+                        "${levelBar(state.inputLevel)} ${state.inputLevel}% · ${state.inputFrames} frames",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "Assistant audio: ${state.outputAudioBytes} bytes · ${levelBar(state.outputAudioLevel)} ${state.outputAudioLevel}%",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text(state.estimatedCost, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(
                     when (state.costCompleteness) {
@@ -133,7 +147,18 @@ fun ConversationScreen(state: ConversationUiState, callbacks: ConversationCallba
             }
         }
 
-        Text("Transcript", style = MaterialTheme.typography.titleMedium)
+        Text("Live activity", style = MaterialTheme.typography.titleMedium)
+        if (state.activity.isEmpty()) {
+            Text("Waiting for provider events.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                state.activity.take(6).forEach { entry ->
+                    Text(entry, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        Text("Realtime transcript", style = MaterialTheme.typography.titleMedium)
         if (state.transcript.isEmpty()) {
             Text(
                 "No conversation text yet. Start a session and speak naturally. Audio is never retained.",
@@ -156,4 +181,9 @@ fun ConversationScreen(state: ConversationUiState, callbacks: ConversationCallba
             }
         }
     }
+}
+
+private fun levelBar(level: Int): String {
+    val filled = (level / 10).coerceIn(0, 10)
+    return "█".repeat(filled) + "░".repeat(10 - filled)
 }

@@ -199,8 +199,8 @@ Details in `docs/architecture/decisions.md`.
 
 ## Known limitations
 
-- No emulator/physical execution of Android framework components (Keystore, Room migrations, Compose UI, AccessibilityService, AudioRecord/AudioTrack, foreground service, TTS).
-- No live OpenAI entitlement, voice protocol, interruption, usage-breakdown, reasoning-model, or extraction validation. A basic GPT-Live session start/stop was verified on 2026-12-25 against the owner's account; audio round-trip and the remaining live checks are still unvalidated.
+- Limited emulator execution of Android framework components; Keystore, Compose UI, AudioRecord/AudioTrack, and foreground service ran live, while Room migrations, AccessibilityService, TTS, and physical-device checks remain unexecuted.
+- No live OpenAI entitlement, voice protocol, interruption, usage-breakdown, reasoning-model, or extraction validation. A basic GPT-Live session start/stop was verified on 2026-12-25 against the owner's account; audio round-trip and the remaining live checks are still unvalidated. Emulator microphone input measured silence (-77 dB) during debugging; the Conversation screen exposes live capture/playback levels and activity to diagnose this.
 - OpenRouter realtime alpha access, routing, and live pricing have not been validated.
 - Memory extraction runs when a session ends while the app process is alive; there is no durable pending-extraction job across process termination. Completed extractions are not duplicated.
 - Additional memory encryption at rest is deferred to phase 5 and disclosed. Persistent memory is opt-in (disabled by default).

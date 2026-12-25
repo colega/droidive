@@ -145,6 +145,12 @@ class SessionManager(
     private var currentAssistantTurnId: String? = null
     private var voiceConfig = VoiceSessionConfig()
     private var providerConfig: ProviderConfig = ProviderConfigs.forProvider(ApiProvider.OPENAI)
+    private var captureFrames = 0L
+    private var capturePeakWindow = 0
+    private var lastCaptureUiUpdateAt = 0L
+    private var outputAudioBytes = 0L
+    private var outputPeakWindow = 0
+    private var lastOutputUiUpdateAt = 0L
 
     private val ids = object : IdGenerator {
         override fun next(prefix: String): String = container.idGenerator(prefix)
@@ -184,6 +190,12 @@ class SessionManager(
             collectorJobs.clear()
             reconnectPlanner.reset()
             approvals = ApprovalManager()
+            captureFrames = 0L
+            capturePeakWindow = 0
+            lastCaptureUiUpdateAt = 0L
+            outputAudioBytes = 0L
+            outputPeakWindow = 0
+            lastOutputUiUpdateAt = 0L
             _state.update {
                 it.copy(
                     sessionActive = true,
@@ -194,6 +206,11 @@ class SessionManager(
                     statusMessage = null,
                     errorMessage = null,
                     transcript = emptyList(),
+                    inputFrames = 0L,
+                    inputLevel = 0,
+                    outputAudioBytes = 0L,
+                    outputAudioLevel = 0,
+                    activity = emptyList(),
                 )
             }
         }
@@ -338,6 +355,7 @@ class SessionManager(
                 } else null,
             )
         }
+        appendActivity("Connecting to ${providerConfig.usageProvider} voice provider")
     }
 
     private suspend fun activateSession(reconnect: Boolean) {
@@ -371,6 +389,7 @@ class SessionManager(
                 )
             )
         }
+        appendActivity(if (reconnect) "Connection restored" else "Provider session active")
     }
 
     private suspend fun collectTransportEvents() {
@@ -389,6 +408,15 @@ class SessionManager(
         container.audioEngine.capture.collect { chunk ->
             if (!active) return@collect
             transport?.submitAudio(PcmFrame(chunk.bytes, chunk.sampleRateHz, chunk.sequence))
+            captureFrames += 1
+            capturePeakWindow = maxOf(capturePeakWindow, pcmPeak(chunk.bytes))
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastCaptureUiUpdateAt >= 250L) {
+                val level = levelPercent(capturePeakWindow)
+                capturePeakWindow = 0
+                lastCaptureUiUpdateAt = now
+                _state.update { it.copy(inputFrames = captureFrames, inputLevel = level) }
+            }
         }
     }
 
@@ -401,19 +429,28 @@ class SessionManager(
 
     private suspend fun handleAudioEvent(event: AudioEvent) {
         when (event) {
-            is AudioEvent.RouteChanged -> _state.update { it.copy(audioRoute = event.route.name) }
+            is AudioEvent.RouteChanged -> {
+                _state.update { it.copy(audioRoute = event.route.name) }
+                appendActivity("Audio route: ${event.route.name}")
+            }
             is AudioEvent.FocusLost -> {
                 if (event.permanent) {
+                    appendActivity("Audio focus permanently lost")
                     failSession("Audio focus was permanently lost.")
                     requestStop()
                 } else {
+                    appendActivity("Audio focus temporarily interrupted")
                     _state.update { it.copy(statusMessage = "Audio was temporarily interrupted.") }
                 }
             }
-            AudioEvent.CaptureSilenced -> _state.update {
-                it.copy(statusMessage = "Microphone capture is temporarily silenced by the system.")
+            AudioEvent.CaptureSilenced -> {
+                appendActivity("Microphone capture silenced by system")
+                _state.update {
+                    it.copy(statusMessage = "Microphone capture is temporarily silenced by the system.")
+                }
             }
             is AudioEvent.CaptureError -> {
+                appendActivity("Audio capture error: ${event.sanitizedCategory}")
                 failSession("Audio capture is unavailable (${event.sanitizedCategory}).")
                 requestStop()
             }
@@ -428,6 +465,7 @@ class SessionManager(
         // Transcript bookkeeping is independent from provider wire formats.
         when (event) {
             is VoiceEvent.UserSpeechStarted -> {
+                appendActivity("User speech detected")
                 startTurnBuffer(event.turnId, Speaker.USER)
                 currentAssistantTurnId?.let { assistantTurnId ->
                     if (interruptedAssistantTurns.add(assistantTurnId)) {
@@ -449,10 +487,24 @@ class SessionManager(
                 if (text.isNotBlank()) {
                     upsertTurnForUi(key, Speaker.USER, text, TurnStatus.FINALIZED, providerFinalized = event.finalized)
                 }
+                appendActivity("User turn finalized: ${text.take(80)}")
             }
             is VoiceEvent.AssistantOutputStarted -> {
+                appendActivity("Assistant responding")
                 currentAssistantTurnId = event.turnId.value
                 startTurnBuffer(event.turnId, Speaker.ASSISTANT)
+            }
+            is VoiceEvent.AssistantAudioDelta -> {
+                if (outputAudioBytes == 0L) appendActivity("Assistant audio stream started")
+                outputAudioBytes += event.pcm.size.toLong()
+                outputPeakWindow = maxOf(outputPeakWindow, pcmPeak(event.pcm))
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastOutputUiUpdateAt >= 250L) {
+                    val level = levelPercent(outputPeakWindow)
+                    outputPeakWindow = 0
+                    lastOutputUiUpdateAt = now
+                    _state.update { it.copy(outputAudioBytes = outputAudioBytes, outputAudioLevel = level) }
+                }
             }
             is VoiceEvent.AssistantTextDelta -> {
                 val key = event.turnId.value
@@ -470,10 +522,14 @@ class SessionManager(
                 }
             }
             is VoiceEvent.SessionClosed -> {
+                appendActivity("Provider closed the session")
                 if (event.graceful && !stopRequested.isCompletedOrNull()) {
                     scheduleReconnect("The voice connection closed unexpectedly.")
                 }
             }
+            is VoiceEvent.DelegationRequested -> appendActivity("Delegation received: ${event.delegationId}")
+            is VoiceEvent.Commentary -> appendActivity("Commentary: ${event.text.take(80)}")
+            is VoiceEvent.ProviderError -> appendActivity("Provider error: ${event.category}")
             else -> Unit
         }
         val commands = processor?.onVoiceEvent(event) ?: emptyList()
@@ -633,6 +689,7 @@ class SessionManager(
     private suspend fun scheduleReconnect(reason: String) {
         if (reconnecting || !running || stopRequested?.isCompleted == true) return
         reconnecting = true
+        appendActivity("Reconnecting: ${reason.take(80)}")
         active = false
         approvals.revoke("Connection lost.")
         currentGuard?.cancel()
@@ -705,6 +762,7 @@ class SessionManager(
             deliverClientText("What would you like me to do?", "clarification")
             return
         }
+        appendActivity("Task requested: ${goal.take(80)}")
         val revision = TaskRevision(command.revision.value)
         val guard = TaskGuard(revision)
         currentGuard = guard
@@ -793,6 +851,7 @@ class SessionManager(
             is TaskOutcome.Deferred -> "DEFERRED"
             is TaskOutcome.Uncertain -> "UNCERTAIN"
         }
+        appendActivity("Task outcome: $taskState")
         _state.update { it.copy(taskState = taskState) }
     }
 
@@ -843,10 +902,36 @@ class SessionManager(
     }
 
     private fun failSession(message: String) {
+        appendActivity("Session error: ${message.take(100)}")
         _state.update { it.copy(errorMessage = message, statusMessage = message) }
     }
 
     private fun elapsedSinceStart(): Long = (SystemClock.elapsedRealtime() - startedAtRealtime).coerceAtLeast(0)
+
+    private fun appendActivity(label: String) {
+        if (label.isBlank()) return
+        val totalSeconds = if (startedAtRealtime > 0L) elapsedSinceStart() / 1_000 else 0L
+        val stamp = "${(totalSeconds / 60).toString().padStart(2, '0')}:${(totalSeconds % 60).toString().padStart(2, '0')}"
+        val entry = "$stamp  ${label.take(140)}"
+        _state.update { it.copy(activity = (listOf(entry) + it.activity).take(10)) }
+    }
+
+    private fun pcmPeak(pcm: ByteArray): Int {
+        var peak = 0
+        var index = 0
+        while (index + 1 < pcm.size) {
+            val sample = ((pcm[index + 1].toInt() shl 8) or (pcm[index].toInt() and 0xFF)).toShort().toInt()
+            val magnitude = if (sample < 0) -sample else sample
+            if (magnitude > peak) peak = magnitude
+            index += 2
+        }
+        return peak
+    }
+
+    private fun levelPercent(peak: Int): Int {
+        if (peak <= 0) return 0
+        return (kotlin.math.sqrt(peak.toDouble() / 32767.0) * 100.0).toInt().coerceIn(0, 100)
+    }
 
     private suspend fun cleanup(created: Boolean) {
         active = false
@@ -910,6 +995,7 @@ class SessionManager(
                 scheduleMemoryExtraction(extractionSession, extractionConnection, extractionTurns, extractionStarted)
             }
         }
+        appendActivity("Session ended")
         _state.update {
             it.copy(
                 sessionActive = false,

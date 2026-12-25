@@ -22,7 +22,8 @@ import okhttp3.WebSocketListener
 
 /**
  * Direct, user-credentialed GPT-Live WebSocket adapter. It never constructs a project backend and
- * never logs credentials or complete request bodies.
+ * never logs credentials or complete request bodies. Inbound transcripts are grouped by the
+ * decoder because the provider sends deltas without turn identities or completion events.
  */
 class OpenAiGptLiveTransport(
     private val credentialProvider: suspend () -> String?,
