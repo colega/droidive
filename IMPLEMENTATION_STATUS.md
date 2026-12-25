@@ -200,10 +200,10 @@ Details in `docs/architecture/decisions.md`.
 ## Known limitations
 
 - No emulator/physical execution of Android framework components (Keystore, Room migrations, Compose UI, AccessibilityService, AudioRecord/AudioTrack, foreground service, TTS).
-- No live OpenAI entitlement, voice protocol, interruption, usage-breakdown, reasoning-model, or extraction validation.
+- No live OpenAI entitlement, voice protocol, interruption, usage-breakdown, reasoning-model, or extraction validation. A basic GPT-Live session start/stop was verified on 2026-12-25 against the owner's account; audio round-trip and the remaining live checks are still unvalidated.
 - OpenRouter realtime alpha access, routing, and live pricing have not been validated.
 - Memory extraction runs when a session ends while the app process is alive; there is no durable pending-extraction job across process termination. Completed extractions are not duplicated.
 - Additional memory encryption at rest is deferred to phase 5 and disclosed. Persistent memory is opt-in (disabled by default).
 - Gradle dependency lockfiles and checksum verification metadata are not generated; dependency versions are pinned in `gradle/libs.versions.toml`.
-- Provider-specific wire contracts and pricing must be rechecked before any release; reviewed catalog versions are `openai-2026-12-25` and `openrouter-2026-12-25`.
+- Provider-specific wire contracts and pricing must be rechecked before any release; reviewed catalog versions are `openai-2026-12-25` and `openrouter-2026-12-25`. GPT-Live primary WebSocket schema was corrected after live debugging on 2026-12-25.
 - No Git commit exists due to missing repository author identity.

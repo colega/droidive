@@ -1,13 +1,11 @@
-{"type":"session.started","session_id":"ps-1","model":"gpt-live-1.2"}
-{"type":"session.input_transcript.delta","turn_id":"u1","delta":"Write a message "}
-{"type":"session.input_transcript.delta","turn_id":"u1","delta":"to Morgan Example saying hello."}
-{"type":"session.input_transcript.done","turn_id":"u1"}
-{"type":"session.delegation.created","delegation_id":"d1","payload":{"goal":"Write a message to Morgan Example saying hello."}}
-{"type":"session.output_transcript.delta","turn_id":"a1","delta":"I'll prepare "}
-{"type":"session.output_transcript.delta","turn_id":"a1","delta":"a draft."}
-{"type":"session.output_audio.delta","turn_id":"a1","audio":"AAECAw=="}
-{"type":"session.thinking.append","delta":"Synthetic internal planning text."}
-{"type":"session.commentary.append","text":"I'll check."}
-{"type":"session.output_transcript.done","turn_id":"a1"}
-{"type":"session.usage.updated","event_id":"usage-1","session_id":"ps-1","usage":{"active_seconds":45}}
-{"type":"session.closed","usage":{"seconds":60}}
+{"type":"session.started","event_id":"evt-1","session":{"id":"ps-1","model":"gpt-live-1.2","status":"active"}}
+{"type":"session.input_transcript.delta","event_id":"evt-2","delta":"Write a message ","start_ms":100,"end_ms":400}
+{"type":"session.input_transcript.delta","event_id":"evt-3","delta":"to Morgan Example saying hello.","start_ms":400,"end_ms":900}
+{"type":"session.delegation.created","event_id":"evt-4","offset_ms":1000,"delegation":{"id":"d1","type":"delegation","target":"client"}}
+{"type":"session.output_transcript.delta","event_id":"evt-5","delta":"I'll prepare ","start_ms":1100,"end_ms":1400}
+{"type":"session.output_transcript.delta","event_id":"evt-6","delta":"a draft.","start_ms":1400,"end_ms":1800}
+{"type":"session.output_audio.delta","event_id":"evt-7","delta":"AAECAw=="}
+{"type":"session.thinking.appended","event_id":"evt-8","start_ms":1800,"end_ms":1800}
+{"type":"session.commentary.append","event_id":"evt-9","text":"I'll check."}
+{"type":"session.usage.updated","event_id":"usage-1","usage":{"active_seconds":45,"paused_seconds":5}}
+{"type":"session.closed","event_id":"evt-10","reason":"close_requested","session":{"id":"ps-1"},"usage":{"seconds":60}}

@@ -35,6 +35,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class DroidiveViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,6 +85,13 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
             refreshCapabilitiesInternal()
             refreshHistoryInternal()
             refreshMemoryInternal()
+        }
+        viewModelScope.launch {
+            container.sessionManager.state
+                .map { it.sessionActive }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { active -> if (!active) refreshCapabilitiesInternal() }
         }
     }
 

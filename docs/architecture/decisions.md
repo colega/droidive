@@ -12,9 +12,9 @@
 
 **Decision.** Implement the normalized `VoiceTransport` boundary and the documented GPT-Live 1.2 WebSocket candidate baseline first. Do not implement three speculative production transports.
 
-**Wire baseline implemented.** OpenAI: `wss://api.openai.com/v1/live/sessions`. OpenRouter: `wss://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-live-1.2` (alpha). Both use `session.start`; wait for `session.started`; `session.input_audio.append` with Base64 mono PCM16 at 24 kHz; `session.output_audio.delta`; input/output transcript delta/done; `session.delegation.created`; commentary; `session.usage.updated`; `session.close`/`session.closed`.
+**Wire baseline implemented.** OpenAI: `wss://api.openai.com/v1/live/sessions`. OpenRouter: `wss://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-live-1.2` (alpha). Both use `session.start` with a nested `session` object and `audio.format`/`audio.output` configuration; wait for `session.started`; stream `session.input_audio.append` with Base64 mono PCM16 at 24 kHz; receive `session.output_audio.delta`, `session.input_transcript.delta`, and `session.output_transcript.delta`; handle `session.delegation.created`; send silent context through `session.thinking.append`; consume `session.usage.updated`; and finish with `session.close`/`session.closed`. Transcript deltas have no provider turn identity or done event, so the decoder groups them into client turns by speaker transitions and close.
 
-**Live assumptions not validated.** Account entitlement, stable full-duplex behavior, provider interruption procedure, application context update contract, complete usage breakdown, and real latency remain unvalidated (`LV-01..LV-04`).
+**Live assumptions not validated.** A basic OpenAI session start and clean close were verified against an owner-authorized account on 2026-12-25. Full-duplex audio behavior, provider interruption procedure, context update delivery, complete usage breakdown, and real latency remain unvalidated (`LV-01..LV-04`).
 
 **Interruption.** Obsolete audio is flushed locally and provider output is suppressed until the next user turn. No synthetic provider interruption event is invented. The documented provider-supported procedure must be confirmed during LV-01; if not reliable, reset the output stream or session without replaying effects.
 

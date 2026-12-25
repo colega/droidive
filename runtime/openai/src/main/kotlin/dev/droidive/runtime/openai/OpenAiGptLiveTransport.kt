@@ -168,6 +168,9 @@ class OpenAiGptLiveTransport(
                         suppressOutputUntilNextUserTurn = false
                         emit(event)
                     }
+                    is VoiceEvent.AssistantOutputStarted -> {
+                        if (!suppressOutputUntilNextUserTurn) emit(event)
+                    }
                     is VoiceEvent.AssistantAudioDelta -> {
                         if (!suppressOutputUntilNextUserTurn) emit(event)
                     }
@@ -183,17 +186,18 @@ class OpenAiGptLiveTransport(
                         closeDeferred?.let { deferred -> if (!deferred.isCompleted) deferred.complete(Unit) }
                     }
                     is VoiceEvent.ProviderError -> {
-                        if (!closedByClient && event.category in setOf("AUTHENTICATION", "PERMISSION", "MODEL_UNAVAILABLE", "MALFORMED_CREDENTIAL")) {
-                            connectedDeferred?.let { deferred ->
-                                if (!deferred.isCompleted) {
-                                    deferred.complete(
-                                        ConnectionResult.Failure(
-                                            FailureCategory.valueOf(event.category),
-                                            event.message,
-                                            retryable = false,
-                                        )
+                        connectedDeferred?.let { deferred ->
+                            if (!deferred.isCompleted) {
+                                val category = runCatching { FailureCategory.valueOf(event.category) }
+                                    .getOrDefault(FailureCategory.PROTOCOL)
+                                deferred.complete(
+                                    ConnectionResult.Failure(
+                                        category,
+                                        event.message,
+                                        retryable = event.recoverable &&
+                                            category in setOf(FailureCategory.CONNECTIVITY, FailureCategory.RATE_LIMITED),
                                     )
-                                }
+                                )
                             }
                         }
                         emit(event)
@@ -209,6 +213,17 @@ class OpenAiGptLiveTransport(
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             ready = false
+            connectedDeferred?.let { deferred ->
+                if (!deferred.isCompleted) {
+                    deferred.complete(
+                        ConnectionResult.Failure(
+                            FailureCategory.CONNECTIVITY,
+                            "The voice connection closed before the session started.",
+                            retryable = true,
+                        )
+                    )
+                }
+            }
             val closed = VoiceEvent.SessionClosed(
                 connectionId = activeConnectionId,
                 atMs = System.currentTimeMillis(),

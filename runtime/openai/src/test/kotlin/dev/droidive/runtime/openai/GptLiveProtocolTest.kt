@@ -8,6 +8,7 @@ import dev.droidive.core.protocol.VoiceSessionConfig
 import java.io.File
 import java.util.Base64
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
@@ -39,7 +40,7 @@ class GptLiveProtocolTest {
         val delegation = events.filterIsInstance<VoiceEvent.DelegationRequested>().single()
         assertEquals("d1", delegation.delegationId)
         assertEquals(TurnId("u1"), delegation.associatedUserTurnId)
-        assertTrue(delegation.payload!!.contains("Morgan Example"))
+        assertTrue(delegation.payload!!.contains("client"))
         assertEquals(1, events.count { it is VoiceEvent.AssistantOutputStarted })
         val outputText = events.filterIsInstance<VoiceEvent.AssistantTextDelta>().joinToString("") { it.text }
         assertEquals("I'll prepare a draft.", outputText)
@@ -63,8 +64,9 @@ class GptLiveProtocolTest {
         val malformed = decoder.decode("{not-json", 10).single()
         assertTrue(malformed is VoiceEvent.ProviderError)
         assertEquals("PROTOCOL", (malformed as VoiceEvent.ProviderError).category)
-        val missingTurn = decoder.decode("""{"type":"session.input_transcript.delta","delta":"hello"}""", 20).single()
-        assertTrue(missingTurn is VoiceEvent.ProviderError)
+        val input = decoder.decode("""{"type":"session.input_transcript.delta","delta":"hello"}""", 20)
+        assertTrue(input.any { it is VoiceEvent.UserSpeechStarted })
+        assertTrue(input.any { it is VoiceEvent.UserTextDelta })
         // Realtime API event names must not be silently applied to GPT-Live.
         val realtime = decoder.decode("""{"type":"response.audio.delta","delta":"AAECAw=="}""", 30).single()
         assertTrue(realtime is VoiceEvent.ProviderError)
@@ -76,18 +78,20 @@ class GptLiveProtocolTest {
         val config = VoiceSessionConfig()
         val start = Json.parseToJsonElement(GptLiveProtocol.buildSessionStart(config, "c1")).jsonObject
         assertEquals("session.start", start["type"]!!.jsonPrimitive.content)
-        assertEquals("gpt-live-1.2", start["model"]!!.jsonPrimitive.content)
-        assertTrue(start["client_delegation"]!!.jsonPrimitive.content.toBoolean())
-        assertEquals("24000", start["audio"]!!.jsonObject["sample_rate_hz"]!!.jsonPrimitive.content)
+        val session = start["session"]!!.jsonObject
+        assertEquals("gpt-live-1.2", session["model"]!!.jsonPrimitive.content)
+        assertEquals("client", session["delegation"]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("24000", session["audio"]!!.jsonObject["format"]!!.jsonObject["rate"]!!.jsonPrimitive.content)
+        assertEquals("audio/pcm", session["audio"]!!.jsonObject["format"]!!.jsonObject["type"]!!.jsonPrimitive.content)
         val audio = Json.parseToJsonElement(GptLiveProtocol.buildInputAudioAppend(PcmFrame(byteArrayOf(1, 2, 3), 24_000, 1))).jsonObject
         assertEquals("session.input_audio.append", audio["type"]!!.jsonPrimitive.content)
-        assertEquals("24000", audio["sample_rate_hz"]!!.jsonPrimitive.content)
         assertArrayEquals(byteArrayOf(1, 2, 3), Base64.getDecoder().decode(audio["audio"]!!.jsonPrimitive.content))
         val context = Json.parseToJsonElement(
             GptLiveProtocol.buildContextUpdate(VoiceContextUpdate(summary = "s".repeat(5_000), gapMarker = "gap"))
         ).jsonObject
-        assertEquals("session.context.update", context["type"]!!.jsonPrimitive.content)
-        assertEquals(2_000, context["summary"]!!.jsonPrimitive.content.length)
+        assertEquals("session.thinking.append", context["type"]!!.jsonPrimitive.content)
+        assertEquals(JsonNull, context["delegation_id"])
+        assertTrue(context["content"]!!.jsonPrimitive.content.length <= 2_000)
         assertEquals("session.close", Json.parseToJsonElement(GptLiveProtocol.buildSessionClose()).jsonObject["type"]!!.jsonPrimitive.content)
     }
 
