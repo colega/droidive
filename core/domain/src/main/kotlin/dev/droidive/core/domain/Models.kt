@@ -2,7 +2,7 @@ package dev.droidive.core.domain
 
 import java.time.Instant
 
-const val CURRENT_NOTICE_VERSION = 1
+const val CURRENT_NOTICE_VERSION = 2
 
 data class NoticeAcceptance(
     val noticeVersion: Int = CURRENT_NOTICE_VERSION,
@@ -20,10 +20,16 @@ enum class CredentialStatus {
     REJECTED,
 }
 
+enum class ApiProvider {
+    OPENAI,
+    OPENROUTER,
+}
+
 data class CredentialView(
     val status: CredentialStatus,
     val lastValidatedAtUtc: Instant? = null,
     val failureCategory: String? = null,
+    val provider: ApiProvider = ApiProvider.OPENAI,
 )
 
 data class PermissionSnapshot(

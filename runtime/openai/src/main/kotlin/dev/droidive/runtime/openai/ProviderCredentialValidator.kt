@@ -13,12 +13,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Provider-side credential validation using a documented non-generation models request.
+ * Provider-side credential validation using a documented non-generation request.
  * Connectivity failures are never described as proof of an invalid key.
  */
-class OpenAiCredentialValidator(
+class ProviderCredentialValidator(
     private val client: OkHttpClient = defaultClient(),
-    private val baseUrl: String = "https://api.openai.com",
+    private val baseUrl: String,
+    private val validationPath: String = "/v1/models",
 ) : CredentialValidator {
     override suspend fun validate(apiKey: String): ProviderValidationResult {
         val local = LocalCredentialValidator.validate(apiKey)
@@ -28,7 +29,7 @@ class OpenAiCredentialValidator(
         val normalized = (local as CredentialValidation.Valid).normalized
         return withContext(Dispatchers.IO) {
             val request = Request.Builder()
-                .url(baseUrl.trimEnd('/') + "/v1/models")
+                .url(baseUrl.trimEnd('/') + validationPath)
                 .header("Authorization", "Bearer $normalized")
                 .get()
                 .build()

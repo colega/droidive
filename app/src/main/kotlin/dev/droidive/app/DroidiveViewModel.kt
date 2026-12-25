@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.CostCompleteness
 import dev.droidive.core.domain.CredentialStatus
 import dev.droidive.core.domain.CredentialValidation
@@ -54,6 +55,8 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
             deviceLocked = false,
             canStartVoice = false,
             canControlOtherApps = false,
+            provider = ApiProvider.OPENAI,
+            storedProvider = null,
         )
     )
     val setup: StateFlow<SetupUiState> = _setup
@@ -67,6 +70,7 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
     val conversation: StateFlow<ConversationUiState> = container.sessionManager.state
 
     private var historyQuery: String = ""
+    private var providerInitialized = false
 
     private val timestampFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         .withZone(ZoneId.systemDefault())
@@ -85,22 +89,30 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { refreshCapabilitiesInternal() }
     }
 
-    private suspend fun refreshCapabilitiesInternal() {
+    private suspend fun refreshCapabilitiesInternal(preserveSelection: Boolean = false) {
         val notice = container.consentRepository.current()
         val credential = container.credentialVault.view()
+        val storedProvider = credential.provider.takeIf { credential.status != CredentialStatus.NOT_CONFIGURED }
+        val selectedProvider = if (!providerInitialized || !preserveSelection) {
+            storedProvider ?: _setup.value.provider
+        } else {
+            _setup.value.provider
+        }
+        providerInitialized = true
         val microphone = granted(Manifest.permission.RECORD_AUDIO)
         val notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
         val accessibility = container.accessibilityConnected()
         val locked = container.isDeviceLocked()
-        val canStart = notice.isCurrent &&
-            credential.status != CredentialStatus.NOT_CONFIGURED &&
+        val credentialReady = credential.status != CredentialStatus.NOT_CONFIGURED &&
             credential.status != CredentialStatus.REJECTED &&
-            microphone && notifications
+            storedProvider == selectedProvider
+        val canStart = notice.isCurrent && credentialReady && microphone && notifications
         val canControl = canStart && accessibility && !locked
         val blockedReason = when {
             !notice.isCurrent -> "Accept the current notice to enable conversations."
             credential.status == CredentialStatus.NOT_CONFIGURED -> "Save a personal API key in Setup."
             credential.status == CredentialStatus.REJECTED -> "The saved API key was rejected. Replace it in Setup."
+            storedProvider != selectedProvider -> "Save a ${selectedProvider.name.lowercase()} API key to switch providers."
             !microphone -> "Grant microphone permission."
             !notifications -> "Grant notification permission for visible background operation."
             else -> null
@@ -117,6 +129,8 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
             deviceLocked = locked,
             canStartVoice = canStart,
             canControlOtherApps = canControl,
+            provider = selectedProvider,
+            storedProvider = storedProvider,
         )
         container.sessionManager.updateEligibility(
             canStart = canStart,
@@ -146,6 +160,13 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun selectProvider(provider: ApiProvider) {
+        viewModelScope.launch {
+            _setup.value = _setup.value.copy(provider = provider)
+            refreshCapabilitiesInternal(preserveSelection = true)
+        }
+    }
+
     fun saveCredential(raw: String) {
         viewModelScope.launch {
             when (val validation = LocalCredentialValidator.validate(raw)) {
@@ -154,9 +175,10 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
                     if (container.sessionManager.state.value.sessionActive) {
                         container.sessionManager.stopAndAwait()
                     }
+                    val provider = _setup.value.provider
                     try {
-                        container.credentialVault.store(validation.normalized)
-                        setSetupMessage("API key saved securely. Validation has not been performed.")
+                        container.credentialVault.store(validation.normalized, provider)
+                        setSetupMessage("API key for ${providerLabel(provider)} saved securely. Validation has not been performed.")
                     } catch (_: Exception) {
                         setSetupMessage("The API key could not be saved securely. Your previous credential was not replaced.")
                     }
@@ -180,7 +202,7 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             setSetupMessage("Validating the saved credential with the provider…")
-            val result = container.credentialValidator.validate(key)
+            val result = container.credentialValidatorFor(view.provider).validate(key)
             val verified = result.category == ProviderValidationCategory.VALID
             container.credentialVault.markVerified(verified, if (verified) null else result.category.name)
             setSetupMessage(result.sanitizedMessage)
@@ -194,7 +216,7 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
                 container.sessionManager.stopAndAwait()
             }
             container.credentialVault.delete()
-            setSetupMessage("The personal API key was deleted from this device. It is not revoked at OpenAI.")
+            setSetupMessage("The personal API key was deleted from this device. It is not revoked at the provider.")
             refreshCapabilitiesInternal()
         }
     }
@@ -218,6 +240,11 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
 
     fun dismissSetupMessage() {
         setSetupMessage(null)
+    }
+
+    private fun providerLabel(provider: ApiProvider): String = when (provider) {
+        ApiProvider.OPENAI -> "OpenAI"
+        ApiProvider.OPENROUTER -> "OpenRouter"
     }
 
     private fun setSetupMessage(message: String?) {

@@ -114,7 +114,7 @@ tasks.register("verifyPublicArtifacts") {
     group = "verification"
     description = "Checks tracked project sources for likely secrets and forbidden scope markers."
     doLast {
-        val forbidden = listOf("sk-" + "proj-", "BEGIN PRIVATE KEY", "openrouter.ai", "com.tencent.mm")
+        val forbidden = listOf("sk-" + "proj-", "BEGIN PRIVATE KEY", "com.tencent.mm")
         val roots = listOf(rootProject.file("app/src"), rootProject.file("core"), rootProject.file("runtime"), rootProject.file("feature"), rootProject.file("testapps"), rootProject.file("verification"))
         var failures = 0
         roots.filter { it.exists() }.forEach { root ->

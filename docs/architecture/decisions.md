@@ -2,7 +2,7 @@
 
 ## ADR-01: Direct BYOK without a project server
 
-**Decision.** Connect directly from Android to OpenAI using the owner's personal API key. No project-operated backend, proxy, credential broker, or OpenRouter integration exists.
+**Decision.** Connect directly from Android to the selected provider (OpenAI or OpenRouter) using the owner's personal API key. No project-operated backend, proxy, or credential broker exists. The credential vault stores the selected provider with the key.
 
 **Reason.** Confirmed owner requirement. Android Keystore protects the credential at rest with AES-GCM and a non-exportable key. Ciphertext, nonce, and format version only are stored in backup-excluded `noBackupFilesDir`.
 
@@ -12,7 +12,7 @@
 
 **Decision.** Implement the normalized `VoiceTransport` boundary and the documented GPT-Live 1.2 WebSocket candidate baseline first. Do not implement three speculative production transports.
 
-**Wire baseline implemented.** `wss://api.openai.com/v1/live/sessions`; `session.start`; wait for `session.started`; `session.input_audio.append` with Base64 mono PCM16 at 24 kHz; `session.output_audio.delta`; input/output transcript delta/done; `session.delegation.created`; commentary; `session.usage.updated`; `session.close`/`session.closed`.
+**Wire baseline implemented.** OpenAI: `wss://api.openai.com/v1/live/sessions`. OpenRouter: `wss://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-live-1.2` (alpha). Both use `session.start`; wait for `session.started`; `session.input_audio.append` with Base64 mono PCM16 at 24 kHz; `session.output_audio.delta`; input/output transcript delta/done; `session.delegation.created`; commentary; `session.usage.updated`; `session.close`/`session.closed`.
 
 **Live assumptions not validated.** Account entitlement, stable full-duplex behavior, provider interruption procedure, application context update contract, complete usage breakdown, and real latency remain unvalidated (`LV-01..LV-04`).
 
@@ -46,7 +46,7 @@
 
 **Decision.** Use `BigDecimal` and string-persisted decimal quantities, never binary floating point. Cumulative duration snapshots replace prior cumulative values monotonically and price only positive deltas; duplicate/out-of-order/final repeats are ignored. Per-operation provider response identities deduplicate token and request billing. Cached tokens are subtracted from total input. Invalid cached counts and unknown rates produce unresolved completeness states rather than silent zero cost.
 
-**Catalog.** `PricingCatalogs.published()` stores reviewed model rates with catalog version `openai-2026-12-25`, effective date, review date, and source URL. Previous sessions keep the pricing version stored on each cost entry. Fictional fixture rates live only in tests and are never production pricing.
+**Catalog.** `PricingCatalogs.published()` stores reviewed model rates with catalog versions `openai-2026-12-25` and `openrouter-2026-12-25`, effective date, review date, and source URL. Previous sessions keep the pricing version stored on each cost entry. Fictional fixture rates live only in tests and are never production pricing.
 
 **Totals.** Calendar totals group priced deltas by observation time in the selected zone; duration chunks split across date boundaries when observation timing permits. Estimates are explicitly labeled and never presented as an official invoice.
 
@@ -61,6 +61,12 @@
 ## ADR-08: Local VAD and idle suspension disabled by default
 
 **Decision.** Implement `IdleSuspensionPolicy` as disabled by default and a synthetic onset detector for offline evaluation only. Enabling requires evidence from `LV-03` showing no clipping, acceptable reconnect latency, and real savings. Continuous streaming remains the default.
+
+## ADR-09: OpenRouter as an alternative provider
+
+**Decision.** Support OpenAI and OpenRouter as selectable direct providers. The provider choice is stored with the encrypted credential. Validation uses `GET /v1/models` for OpenAI and `GET /api/v1/key` for OpenRouter. Text calls use each provider's Responses API base URL, and GPT-Live sessions connect to the provider-specific WebSocket endpoint. Pricing entries are provider- and model-specific.
+
+**Trade-off.** OpenRouter realtime is an alpha feature, may require explicit account access, and may route requests to other model providers. Validation, voice behavior, and live pricing remain unverified without owner-authorized live checks.
 
 ## Build baseline adjustments (documented evidence)
 

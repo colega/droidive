@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import dev.droidive.core.domain.ActionId
 import dev.droidive.core.domain.ActionJournalRecord
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.ApprovalId
 import dev.droidive.core.domain.ApprovalManager
 import dev.droidive.core.domain.AudioConfig
@@ -50,6 +51,8 @@ import dev.droidive.runtime.execution.TaskIntentPlanner
 import dev.droidive.runtime.execution.UserSpeechReply
 import dev.droidive.runtime.memory.FactQuery
 import dev.droidive.runtime.openai.OpenAiGptLiveTransport
+import dev.droidive.runtime.openai.ProviderConfig
+import dev.droidive.runtime.openai.ProviderConfigs
 import dev.droidive.runtime.session.DelegationCapability
 import dev.droidive.runtime.session.ExecutionResultDelivery
 import dev.droidive.runtime.session.ReconnectContextBuilder
@@ -140,7 +143,8 @@ class SessionManager(
     private val turnStartElapsed = mutableMapOf<String, Long>()
     private val interruptedAssistantTurns = mutableSetOf<String>()
     private var currentAssistantTurnId: String? = null
-    private val voiceConfig = VoiceSessionConfig()
+    private var voiceConfig = VoiceSessionConfig()
+    private var providerConfig: ProviderConfig = ProviderConfigs.forProvider(ApiProvider.OPENAI)
 
     private val ids = object : IdGenerator {
         override fun next(prefix: String): String = container.idGenerator(prefix)
@@ -289,6 +293,9 @@ class SessionManager(
         connectionId = ConnectionId(container.idGenerator("connection"))
         startedAtRealtime = SystemClock.elapsedRealtime()
         startedAtInstant = Instant.now()
+        val credential = container.credentialVault.view()
+        providerConfig = ProviderConfigs.forProvider(credential.provider)
+        voiceConfig = VoiceSessionConfig(model = providerConfig.voiceModel)
         val capability = if (container.accessibilityConnected()) DelegationCapability.EXECUTION else DelegationCapability.NONE
         processor = VoiceSessionProcessor(
             sessionId = id,
@@ -296,8 +303,14 @@ class SessionManager(
             generation = generation,
             config = voiceConfig,
             capability = capability,
+            provider = providerConfig.usageProvider,
+            usageModel = providerConfig.voicePricingModel,
+            pricingVersion = providerConfig.pricingVersion,
         )
-        transport = OpenAiGptLiveTransport(credentialProvider = { container.credentialVault.load() })
+        transport = OpenAiGptLiveTransport(
+            credentialProvider = { container.credentialVault.load() },
+            endpoint = providerConfig.voiceEndpoint,
+        )
         container.usageManager.ensureLoaded()
         refreshCostState()
         container.historyRepository.saveSession(
@@ -306,8 +319,8 @@ class SessionManager(
                 startedAtUtc = startedAtInstant!!,
                 startZoneId = ZoneId.systemDefault().id,
                 status = "INCOMPLETE",
-                voiceModel = voiceConfig.model,
-                executionModel = "gpt-5.4-mini",
+                voiceModel = providerConfig.voicePricingModel,
+                executionModel = providerConfig.executionModel,
                 transport = "gpt-live-websocket",
                 costCompleteness = container.usageManager.summary.value.completeness.name,
             )
@@ -713,7 +726,7 @@ class SessionManager(
         )
         _state.update { it.copy(taskState = "OBSERVING") }
         val interaction = SessionTaskInteraction()
-        val agent = container.createExecutionAgent(sessionId!!, connectionId!!) { observation ->
+        val agent = container.createExecutionAgent(sessionId!!, connectionId!!, providerConfig.provider) { observation ->
             container.usageManager.record(observation)
             refreshCostState()
         }
@@ -877,8 +890,8 @@ class SessionManager(
                             durationMs = elapsedSinceStart(),
                             startZoneId = ZoneId.systemDefault().id,
                             status = status,
-                            voiceModel = voiceConfig.model,
-                            executionModel = "gpt-5.4-mini",
+                            voiceModel = providerConfig.voicePricingModel,
+                            executionModel = providerConfig.executionModel,
                             transport = "gpt-live-websocket",
                             costCompleteness = cost.completeness.name,
                         )
@@ -951,7 +964,7 @@ class SessionManager(
                     }
                 }.take(100 * 1024)
                 val workedGeneration = container.memoryManager.currentGeneration()
-                val client = container.createMemoryExtractionClient(id, connection) { observation ->
+                val client = container.createMemoryExtractionClient(id, connection, providerConfig.provider) { observation ->
                     container.usageManager.record(observation)
                     refreshCostState()
                 }

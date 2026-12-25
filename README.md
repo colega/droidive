@@ -2,7 +2,7 @@
 
 DroiDive is a personal, owner-controlled, voice-operated Android assistant. The user explicitly starts and stops a conversation, speaks naturally, and delegates tasks involving other applications. The Android client observes an accessible interface on demand, proposes generic actions, enforces authorization locally, performs supported accessibility actions, verifies effects, and reports only what evidence supports.
 
-DroiDive connects directly to OpenAI with the owner's personal API key. There is no project-operated server, proxy, or credential broker. Accessibility access is used exclusively for generic observation and control of other applications. No application-specific selectors, adapters, navigation scripts, or prompts are included.
+DroiDive connects directly to OpenAI or OpenRouter with the owner's personal API key. There is no project-operated server, proxy, or credential broker. Accessibility access is used exclusively for generic observation and control of other applications. No application-specific selectors, adapters, navigation scripts, or prompts are included.
 
 ## Release scope
 
@@ -24,7 +24,7 @@ Android platform constraints mean that a general-purpose autonomous accessibilit
 - Compile SDK and target SDK 36.
 - Kotlin 2.3.10, Android Gradle Plugin 8.13.2, Gradle 8.14.3, Compose BOM 2025.12.01.
 - Build toolchain: JDK 21 with JVM bytecode target 17. The development environment contains only JDK 21; the plan's JDK 17 baseline was adjusted while preserving Java 17 bytecode. See `docs/architecture/decisions.md`.
-- A personal OpenAI API key is required only for real provider use. Automated verification requires no credential and makes no OpenAI network requests.
+- A personal OpenAI or OpenRouter API key is required only for real provider use. Automated verification requires no credential and makes no provider network requests.
 
 ## Quick start
 
@@ -44,7 +44,7 @@ On a device or emulator:
 2. Install any helper fixtures from `testapps/` if running emulator acceptance scenarios.
 3. Review and accept the informed notice in Setup.
 4. Grant microphone and notification permissions from the visible activity.
-5. Enter and explicitly save a personal OpenAI API key; validation is a separate explicit action.
+5. Select OpenAI or OpenRouter, then enter and explicitly save a personal API key; validation is a separate explicit action.
 6. Optionally enable the DroiDive accessibility service manually in Android settings.
 7. Tap **Start conversation** to start an explicitly owned foreground session.
 
@@ -70,7 +70,7 @@ See `docs/privacy/data-handling.md` for details.
 ## Known limitations and pending validation
 
 - No live provider validation has been performed. GPT-Live 1.2 wire names and session behavior are implemented as a documented candidate baseline and require owner-authorized LV-01..LV-04 checks.
-- The OpenAI execution-agent and memory-extraction adapters use the Responses API structured-output contract and are tested against local in-process mock servers only. Live model entitlement and behavior remain unverified.
+- The OpenAI and OpenRouter execution-agent and memory-extraction adapters use the Responses API structured-output contract and are tested against local in-process mock servers only. Live model entitlement and behavior remain unverified. OpenRouter realtime is an alpha endpoint and requires an OpenRouter key with alpha access.
 - No emulator or physical device was available for instrumented tests or cross-application accessibility scenarios.
 - Bluetooth, echo cancellation, call interruption, background lifecycle, and manufacturer-specific behavior require physical-device checks.
 - The GPT-Live interruption path currently suppresses obsolete output locally until the next user turn; the documented provider-supported interruption procedure must be validated live.

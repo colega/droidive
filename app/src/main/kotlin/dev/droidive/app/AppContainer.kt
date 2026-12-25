@@ -7,7 +7,9 @@ import android.os.PowerManager
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.ConnectionId
+import dev.droidive.core.domain.CredentialValidator
 import dev.droidive.core.domain.CredentialVault
 import dev.droidive.core.domain.PricingCatalogs
 import dev.droidive.core.domain.SessionId
@@ -21,9 +23,11 @@ import dev.droidive.core.storage.RoomTaskJournal
 import dev.droidive.core.storage.RoomUsageRepository
 import dev.droidive.runtime.audio.AndroidAudioEngine
 import dev.droidive.runtime.memory.MemoryManager
-import dev.droidive.runtime.openai.OpenAiCredentialValidator
 import dev.droidive.runtime.openai.OpenAiExecutionAgent
 import dev.droidive.runtime.openai.OpenAiMemoryExtractionClient
+import dev.droidive.runtime.openai.OpenAiResponsesClient
+import dev.droidive.runtime.openai.ProviderConfigs
+import dev.droidive.runtime.openai.ProviderCredentialValidator
 import dev.droidive.runtime.perception.AccessibilityActionExecutor
 import dev.droidive.runtime.perception.AccessibilitySnapshotCollector
 import dev.droidive.runtime.perception.DroidiveAccessibilityService
@@ -60,7 +64,23 @@ class AppContainer(val context: Context) {
     val database: DroidiveDatabase by lazy { DroidiveDatabase.create(context) }
     val consentRepository: DataStoreConsentRepository by lazy { DataStoreConsentRepository(context) }
     val credentialVault: CredentialVault by lazy { AndroidKeystoreCredentialVault(context) }
-    val credentialValidator: OpenAiCredentialValidator by lazy { OpenAiCredentialValidator() }
+    private val openAiCredentialValidator: CredentialValidator by lazy {
+        ProviderCredentialValidator(
+            baseUrl = ProviderConfigs.OPENAI_VALIDATION_BASE_URL,
+            validationPath = ProviderConfigs.OPENAI_VALIDATION_PATH,
+        )
+    }
+    private val openRouterCredentialValidator: CredentialValidator by lazy {
+        ProviderCredentialValidator(
+            baseUrl = ProviderConfigs.OPENROUTER_VALIDATION_BASE_URL,
+            validationPath = ProviderConfigs.OPENROUTER_VALIDATION_PATH,
+        )
+    }
+
+    fun credentialValidatorFor(provider: ApiProvider): CredentialValidator = when (provider) {
+        ApiProvider.OPENAI -> openAiCredentialValidator
+        ApiProvider.OPENROUTER -> openRouterCredentialValidator
+    }
     val historyRepository: HistoryRepository by lazy { HistoryRepository(database) }
     val usageRepository: RoomUsageRepository by lazy { RoomUsageRepository(database) }
     val pricingCatalog = PricingCatalogs.published()
@@ -105,24 +125,40 @@ class AppContainer(val context: Context) {
     fun createExecutionAgent(
         sessionId: SessionId,
         connectionId: ConnectionId,
+        provider: ApiProvider,
         usageRecorder: suspend (UsageObservation) -> Unit,
-    ): OpenAiExecutionAgent = OpenAiExecutionAgent(
-        credentialProvider = { credentialVault.load() },
-        usageRecorder = usageRecorder,
-        sessionIdProvider = { sessionId },
-        connectionIdProvider = { connectionId },
-    )
+    ): OpenAiExecutionAgent {
+        val config = ProviderConfigs.forProvider(provider)
+        return OpenAiExecutionAgent(
+            credentialProvider = { credentialVault.load() },
+            client = OpenAiResponsesClient(baseUrl = config.responsesBaseUrl),
+            model = config.executionModel,
+            usageRecorder = usageRecorder,
+            sessionIdProvider = { sessionId },
+            connectionIdProvider = { connectionId },
+            provider = config.usageProvider,
+            pricingVersion = config.pricingVersion,
+        )
+    }
 
     fun createMemoryExtractionClient(
         sessionId: SessionId,
         connectionId: ConnectionId,
+        provider: ApiProvider,
         usageRecorder: suspend (UsageObservation) -> Unit,
-    ): OpenAiMemoryExtractionClient = OpenAiMemoryExtractionClient(
-        credentialProvider = { credentialVault.load() },
-        usageRecorder = usageRecorder,
-        sessionIdProvider = { sessionId },
-        connectionIdProvider = { connectionId },
-    )
+    ): OpenAiMemoryExtractionClient {
+        val config = ProviderConfigs.forProvider(provider)
+        return OpenAiMemoryExtractionClient(
+            credentialProvider = { credentialVault.load() },
+            client = OpenAiResponsesClient(baseUrl = config.responsesBaseUrl),
+            model = config.memoryModel,
+            usageRecorder = usageRecorder,
+            sessionIdProvider = { sessionId },
+            connectionIdProvider = { connectionId },
+            provider = config.usageProvider,
+            pricingVersion = config.pricingVersion,
+        )
+    }
 
     val sessionManager: SessionManager by lazy { SessionManager(this, context) }
 }

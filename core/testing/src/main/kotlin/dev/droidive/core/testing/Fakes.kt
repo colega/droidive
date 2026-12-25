@@ -1,5 +1,6 @@
 package dev.droidive.core.testing
 
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.ConsentRepository
 import dev.droidive.core.domain.CredentialValidator
 import dev.droidive.core.domain.CredentialVault
@@ -43,20 +44,23 @@ class VirtualClock(
     }
 }
 
-class FakeCredentialVault(initial: String? = null) : CredentialVault {
+class FakeCredentialVault(initial: String? = null, initialProvider: ApiProvider = ApiProvider.OPENAI) : CredentialVault {
     private var stored: String? = initial
-    private var view = CredentialView(if (initial == null) CredentialStatus.NOT_CONFIGURED else CredentialStatus.SAVED_NOT_VERIFIED)
+    private var view = CredentialView(
+        if (initial == null) CredentialStatus.NOT_CONFIGURED else CredentialStatus.SAVED_NOT_VERIFIED,
+        provider = initialProvider,
+    )
 
-    override suspend fun store(apiKey: String) {
+    override suspend fun store(apiKey: String, provider: ApiProvider) {
         stored = apiKey
-        view = CredentialView(CredentialStatus.SAVED_NOT_VERIFIED)
+        view = CredentialView(CredentialStatus.SAVED_NOT_VERIFIED, provider = provider)
     }
 
     override suspend fun load(): String? = stored
 
     override suspend fun delete() {
         stored = null
-        view = CredentialView(CredentialStatus.NOT_CONFIGURED)
+        view = CredentialView(CredentialStatus.NOT_CONFIGURED, provider = view.provider)
     }
 
     override suspend fun view(): CredentialView = view

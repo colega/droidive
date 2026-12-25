@@ -26,7 +26,7 @@ Do not rewrite `IMPLEMENTATION_PLAN.md` to mark work complete or reduce scope.
 - `:core:security` — Keystore credential vault and secret-safe storage.
 - `:core:storage` — Room schema v4, migrations, DataStore consent, repositories.
 - `:runtime:audio` — Android audio engine and pure bounded PCM queues, framer, playback queue, resampler.
-- `:runtime:openai` — direct OpenAI adapters only: GPT-Live codec/transport, credential validation, Responses API client, execution-agent adapter, memory-extraction client. Provider wire names stay here.
+- `:runtime:openai` — direct OpenAI and OpenRouter adapters: GPT-Live codec/transport, credential validation, Responses API client, execution-agent adapter, memory-extraction client. Provider wire names stay here.
 - `:runtime:perception` — AccessibilityService, on-demand collector, generic accessibility action executor.
 - `:runtime:execution` — client-owned task coordinator, policy evaluation, preflight, journaling, verification, recovery.
 - `:runtime:memory` — extraction application, retrieval, conflict handling, correction, deletion/suppression.
@@ -64,7 +64,7 @@ These are enforced in client code and must never be weakened to satisfy a test o
 ./gradlew :testapps:messenger:assembleDebug :testapps:organizer:assembleDebug :testapps:catalog:assembleDebug :testapps:acceptance:assembleDebug
 ```
 
-- `verifyOffline` is the credential-free JVM aggregate task. It must never require an API key or contact OpenAI.
+- `verifyOffline` is the credential-free JVM aggregate task. It must never require an API key or contact a provider.
 - Instrumented tests require `./gradlew :app:connectedDebugAndroidTest` on a prepared device/emulator. Provision helper APKs and enable accessibility manually; do not bypass restricted settings.
 - Live provider checks (`LV-01..LV-05`) and physical checks (`DV-01..DV-05`) require explicit owner authorization and are never part of automatic tests.
 - The environment currently uses a JDK 21 toolchain targeting JVM bytecode 17. Do not switch to JDK 17 toolchain without confirming the toolchain is installed.
@@ -80,6 +80,6 @@ These are enforced in client code and must never be weakened to satisfy a test o
 ## Current constraints to preserve
 
 - Phases 5 and 6 remain excluded; do not add dormant fixtures or permissions for them.
-- Do not add OpenRouter, a project backend/proxy, iOS, wake-word/Bluetooth-button activation, private Android APIs, root, or app-specific automation.
+- Do not add a project backend/proxy, iOS, wake-word/Bluetooth-button activation, private Android APIs, root, or app-specific automation.
 - Telegram appears only as an example in synthetic scenarios and documentation, never as a production integration.
-- No credential or paid OpenAI call is needed to run the default verification path.
+- No credential or paid provider call is needed to run the default verification path.

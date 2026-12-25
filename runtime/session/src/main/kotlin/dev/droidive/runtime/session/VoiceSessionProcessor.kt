@@ -102,6 +102,8 @@ class VoiceSessionProcessor(
     private val generation: Long,
     private val config: VoiceSessionConfig = VoiceSessionConfig(),
     private val capability: DelegationCapability = DelegationCapability.NONE,
+    private val provider: String = "openai",
+    private val usageModel: String? = null,
     private val pricingVersion: String? = PricingCatalogs.PUBLISHED_VERSION,
 ) {
     var connectionId: ConnectionId = initialConnectionId
@@ -377,14 +379,14 @@ class VoiceSessionProcessor(
     ): UsageObservation = UsageObservation(
         sessionId = sessionId,
         connectionId = connectionId,
-        provider = "openai",
+        provider = provider,
         providerSessionId = providerSessionId ?: connectionId.value,
         providerResponseId = null,
         sourceEventId = sourceEventId,
         sourceEventType = sourceEventType,
         measurementMode = MeasurementMode.CUMULATIVE,
         category = category,
-        model = config.model,
+        model = usageModel ?: config.model,
         unit = UsageUnit.SECOND,
         quantity = quantity,
         rateClass = rateClass,

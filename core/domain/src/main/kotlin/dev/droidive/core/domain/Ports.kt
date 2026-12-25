@@ -4,7 +4,7 @@ import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 
 interface CredentialVault {
-    suspend fun store(apiKey: String)
+    suspend fun store(apiKey: String, provider: ApiProvider = ApiProvider.OPENAI)
     suspend fun load(): String?
     suspend fun delete()
     suspend fun view(): CredentialView

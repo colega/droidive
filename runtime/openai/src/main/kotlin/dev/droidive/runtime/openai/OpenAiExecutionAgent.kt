@@ -37,6 +37,7 @@ class OpenAiExecutionAgent(
     private val sessionIdProvider: () -> SessionId = { SessionId("execution-session") },
     private val connectionIdProvider: () -> ConnectionId = { ConnectionId("execution-connection") },
     private val wallClock: WallClock = WallClock { java.time.Instant.now() },
+    private val provider: String = "openai",
     private val pricingVersion: String? = "openai-2026-12-25",
 ) : ExecutionAgent {
     private val counter = AtomicLong(0)
@@ -77,7 +78,7 @@ class OpenAiExecutionAgent(
         val observation = UsageObservation(
             sessionId = sessionIdProvider(),
             connectionId = connectionIdProvider(),
-            provider = "openai",
+            provider = provider,
             providerSessionId = null,
             providerResponseId = responseId,
             sourceEventId = responseId ?: "exec-${counter.incrementAndGet()}",

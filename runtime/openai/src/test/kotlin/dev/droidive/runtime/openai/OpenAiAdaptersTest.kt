@@ -1,5 +1,6 @@
 package dev.droidive.runtime.openai
 
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.ConnectionId
 import dev.droidive.core.domain.CostLedger
 import dev.droidive.core.domain.MeasurementMode
@@ -46,7 +47,7 @@ class OpenAiAdaptersTest {
 
     @Test
     fun credentialValidatorClassifiesProviderResponsesWithoutDescribingNetworkFailureAsInvalidKey() = runBlocking {
-        val validator = OpenAiCredentialValidator(baseUrl = baseUrl())
+        val validator = ProviderCredentialValidator(baseUrl = baseUrl(), validationPath = "/v1/models")
         val key = "synthetic-test-key-value"
 
         val blank = validator.validate("   ")
@@ -76,6 +77,32 @@ class OpenAiAdaptersTest {
         val offline = validator.validate(key)
         assertEquals(ProviderValidationCategory.CONNECTIVITY_FAILURE, offline.category)
         assertTrue(offline.sanitizedMessage.contains("not shown to be invalid"))
+    }
+
+    @Test
+    fun openRouterProviderConfigUsesOpenRouterEndpointsAndModelSlugs() = runBlocking {
+        val config = ProviderConfigs.forProvider(ApiProvider.OPENROUTER)
+        assertEquals("openrouter", config.usageProvider)
+        assertEquals("https://openrouter.ai/api", config.responsesBaseUrl)
+        assertEquals("openai/gpt-5.4-mini", config.executionModel)
+        assertEquals("openai/gpt-5.4-mini", config.memoryModel)
+        assertEquals("openai/gpt-live-1.2", config.voicePricingModel)
+        assertTrue(config.voiceEndpoint.contains("wss://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-live-1.2"))
+        assertEquals(ProviderConfigs.OPENROUTER_PRICING_VERSION, config.pricingVersion)
+    }
+
+    @Test
+    fun openRouterCredentialValidationUsesOpenRouterKeyEndpoint() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        val validator = ProviderCredentialValidator(
+            baseUrl = baseUrl(),
+            validationPath = ProviderConfigs.OPENROUTER_VALIDATION_PATH,
+        )
+        val result = validator.validate("synthetic-openrouter-key")
+        assertEquals(ProviderValidationCategory.VALID, result.category)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/key", request.path)
+        assertEquals("Bearer synthetic-openrouter-key", request.getHeader("Authorization"))
     }
 
     @Test
@@ -126,6 +153,17 @@ class OpenAiAdaptersTest {
             assertFalse(failure.sanitizedMessage.contains("synthetic-key"))
             assertFalse(failure.sanitizedMessage.contains("synthetic payload"))
         }
+    }
+
+    @Test
+    fun openRouterResponsesClientUsesApiPrefixAndConfiguredModel() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{\"id\":\"resp-or-1\",\"output_text\":\"{}\"}"))
+        val client = OpenAiResponsesClient(baseUrl = baseUrl() + "/api")
+        val result = client.createStructuredJson("synthetic-key", "openai/gpt-5.4-mini", "instructions", "input", "schema", "{\"type\":\"object\"}")
+        assertTrue(result is ResponsesApiResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/responses", request.path)
+        assertTrue(request.body.readUtf8().contains("\"model\":\"openai/gpt-5.4-mini\""))
     }
 
     @Test

@@ -27,6 +27,8 @@ class OpenAiMemoryExtractionClient(
     private val sessionIdProvider: () -> SessionId = { SessionId("memory-session") },
     private val connectionIdProvider: () -> ConnectionId = { ConnectionId("memory-connection") },
     private val wallClock: WallClock = WallClock { java.time.Instant.now() },
+    private val provider: String = "openai",
+    private val pricingVersion: String? = "openai-2026-12-25",
 ) {
     private val counter = AtomicLong(0)
 
@@ -49,7 +51,7 @@ class OpenAiMemoryExtractionClient(
         val observation = UsageObservation(
             sessionId = sessionIdProvider(),
             connectionId = connectionIdProvider(),
-            provider = "openai",
+            provider = provider,
             providerSessionId = null,
             providerResponseId = responseId,
             sourceEventId = responseId ?: "memory-${counter.incrementAndGet()}",
@@ -59,7 +61,7 @@ class OpenAiMemoryExtractionClient(
             model = model,
             unit = UsageUnit.TOKEN,
             tokenUsage = usage,
-            pricingVersion = "openai-2026-12-25",
+            pricingVersion = pricingVersion,
             final = true,
             observedAtUtc = wallClock.nowUtc(),
         )

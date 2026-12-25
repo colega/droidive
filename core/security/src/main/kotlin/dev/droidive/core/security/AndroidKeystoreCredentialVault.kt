@@ -3,6 +3,7 @@ package dev.droidive.core.security
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.CredentialValidation
 import dev.droidive.core.domain.CredentialStatus
 import dev.droidive.core.domain.CredentialVault
@@ -37,11 +38,11 @@ class AndroidKeystoreCredentialVault(private val context: Context) : CredentialV
     private val credentialFile = File(context.noBackupFilesDir, "credential_vault_v1.bin")
     private val metadataFile = File(context.noBackupFilesDir, "credential_meta_v1.txt")
 
-    override suspend fun store(apiKey: String) = withContext(Dispatchers.IO) {
+    override suspend fun store(apiKey: String, provider: ApiProvider) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             when (val validation = LocalCredentialValidator.validate(apiKey)) {
                 is CredentialValidation.Invalid -> throw CredentialStorageException(validation.reason)
-                is CredentialValidation.Valid -> storeLocked(validation.normalized)
+                is CredentialValidation.Valid -> storeLocked(validation.normalized, provider)
             }
         }
     }
@@ -96,7 +97,7 @@ class AndroidKeystoreCredentialVault(private val context: Context) : CredentialV
         synchronized(lock) {
             if (!credentialFile.exists()) return@synchronized
             writeMetadata(
-                CredentialView(
+                readMetadata().copy(
                     status = if (verified) CredentialStatus.VERIFIED else CredentialStatus.REJECTED,
                     lastValidatedAtUtc = Instant.now(),
                     failureCategory = failureCategory,
@@ -105,7 +106,7 @@ class AndroidKeystoreCredentialVault(private val context: Context) : CredentialV
         }
     }
 
-    private fun storeLocked(credential: String) {
+    private fun storeLocked(credential: String, provider: ApiProvider) {
         val key = getOrCreateKey(forceCreate = true)
             ?: throw CredentialStorageException("Secure credential storage is unavailable.")
         try {
@@ -123,7 +124,7 @@ class AndroidKeystoreCredentialVault(private val context: Context) : CredentialV
                 out.flush()
             }
             Files.move(temp.toPath(), credentialFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            writeMetadata(CredentialView(CredentialStatus.SAVED_NOT_VERIFIED))
+            writeMetadata(CredentialView(CredentialStatus.SAVED_NOT_VERIFIED, provider = provider))
         } catch (_: GeneralSecurityException) {
             throw CredentialStorageException("The credential could not be encrypted securely.")
         }
@@ -188,7 +189,9 @@ class AndroidKeystoreCredentialVault(private val context: Context) : CredentialV
                 ?: CredentialStatus.SAVED_NOT_VERIFIED
             val at = lines.getOrNull(1)?.toLongOrNull()?.let { Instant.ofEpochMilli(it) }
             val category = lines.getOrNull(2)?.takeIf { it.isNotBlank() }
-            CredentialView(status, at, category)
+            val provider = lines.getOrNull(3)?.let { runCatching { ApiProvider.valueOf(it) }.getOrNull() }
+                ?: ApiProvider.OPENAI
+            CredentialView(status, at, category, provider)
         } catch (_: Exception) {
             CredentialView(CredentialStatus.SAVED_NOT_VERIFIED)
         }
@@ -199,6 +202,7 @@ class AndroidKeystoreCredentialVault(private val context: Context) : CredentialV
             view.status.name,
             view.lastValidatedAtUtc?.toEpochMilli()?.toString() ?: "",
             view.failureCategory.orEmpty(),
+            view.provider.name,
         ).joinToString("\n")
         metadataFile.writeText(content)
     }

@@ -132,6 +132,7 @@ class PricingCatalog(val entries: List<PricingEntry>) {
  */
 object PricingCatalogs {
     const val PUBLISHED_VERSION = "openai-2026-12-25"
+    const val OPENROUTER_PUBLISHED_VERSION = "openrouter-2026-12-25"
     const val FICTIONAL_FIXTURE_VERSION = "fictional-fixture-v1"
 
     fun published(): PricingCatalog {
@@ -151,6 +152,14 @@ object PricingCatalogs {
             PricingEntry("openai", "gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_INPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("0.75"), PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://developers.openai.com/api/docs/pricing"),
             PricingEntry("openai", "gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_CACHED_INPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("0.075"), PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://developers.openai.com/api/docs/pricing"),
             PricingEntry("openai", "gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_OUTPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("4.50"), PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://developers.openai.com/api/docs/pricing"),
+            PricingEntry("openrouter", "openai/gpt-live-1.2", UsageCategory.VOICE_DURATION, RateClass.ACTIVE_AUDIO, UsageUnit.SECOND, BigDecimal(60), BigDecimal("0.05"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-live-1.2"),
+            PricingEntry("openrouter", "openai/gpt-live-1.2", UsageCategory.VOICE_DURATION, RateClass.STANDBY_AUDIO, UsageUnit.SECOND, BigDecimal(60), BigDecimal("0.05"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-live-1.2"),
+            PricingEntry("openrouter", "openai/gpt-5.4-mini", UsageCategory.EXECUTION_REASONING, RateClass.TEXT_INPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("0.75"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-5.4-mini"),
+            PricingEntry("openrouter", "openai/gpt-5.4-mini", UsageCategory.EXECUTION_REASONING, RateClass.TEXT_CACHED_INPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("0.075"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-5.4-mini"),
+            PricingEntry("openrouter", "openai/gpt-5.4-mini", UsageCategory.EXECUTION_REASONING, RateClass.TEXT_OUTPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("4.50"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-5.4-mini"),
+            PricingEntry("openrouter", "openai/gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_INPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("0.75"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-5.4-mini"),
+            PricingEntry("openrouter", "openai/gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_CACHED_INPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("0.075"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-5.4-mini"),
+            PricingEntry("openrouter", "openai/gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_OUTPUT, UsageUnit.TOKEN, BigDecimal(1_000_000), BigDecimal("4.50"), OPENROUTER_PUBLISHED_VERSION, "2026-12-25", "2026-12-25", "https://openrouter.ai/openai/gpt-5.4-mini"),
         )
         return PricingCatalog(entries)
     }

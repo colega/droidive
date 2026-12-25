@@ -189,6 +189,8 @@ Statuses: VERIFIED means the recorded automated check(s) passed; IMPLEMENTED mea
 
 Details in `docs/architecture/decisions.md`.
 
+- Owner-requested addition: OpenAI remains the default, and OpenRouter is selectable as an alternative direct provider for GPT-Live voice, Responses API execution, memory extraction, and credential validation. Provider choice is stored with the encrypted key; OpenRouter realtime is an alpha endpoint and remains unverified live.
+
 - JDK 21 toolchain with bytecode target 17, because only JDK 21 is installed in the environment.
 - Lifecycle 2.9.4, Navigation 2.9.7, OkHttp 5.3.2 pinned because newer releases require compileSdk 37 / AGP 9.1+, while available SDK is 36 / AGP 8.13.2.
 - GPT-Live 1.2 wire baseline implemented as a candidate; `session.context.update` and provider interruption support must be confirmed by LV-01. Interruption suppresses obsolete output locally until the next user turn.
@@ -199,8 +201,9 @@ Details in `docs/architecture/decisions.md`.
 
 - No emulator/physical execution of Android framework components (Keystore, Room migrations, Compose UI, AccessibilityService, AudioRecord/AudioTrack, foreground service, TTS).
 - No live OpenAI entitlement, voice protocol, interruption, usage-breakdown, reasoning-model, or extraction validation.
+- OpenRouter realtime alpha access, routing, and live pricing have not been validated.
 - Memory extraction runs when a session ends while the app process is alive; there is no durable pending-extraction job across process termination. Completed extractions are not duplicated.
 - Additional memory encryption at rest is deferred to phase 5 and disclosed. Persistent memory is opt-in (disabled by default).
 - Gradle dependency lockfiles and checksum verification metadata are not generated; dependency versions are pinned in `gradle/libs.versions.toml`.
-- Provider-specific wire contracts and pricing must be rechecked before any release; reviewed catalog version is `openai-2026-12-25`.
+- Provider-specific wire contracts and pricing must be rechecked before any release; reviewed catalog versions are `openai-2026-12-25` and `openrouter-2026-12-25`.
 - No Git commit exists due to missing repository author identity.

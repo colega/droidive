@@ -109,6 +109,7 @@ private fun DroidiveApp(viewModel: DroidiveViewModel = viewModel()) {
             onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
             onOpenNotificationSettings = { viewModel.openNotificationSettings() },
             onDismissMessage = { viewModel.dismissSetupMessage() },
+            onSelectProvider = { provider -> viewModel.selectProvider(provider) },
         )
 
     val conversationCallbacks = ConversationCallbacks(

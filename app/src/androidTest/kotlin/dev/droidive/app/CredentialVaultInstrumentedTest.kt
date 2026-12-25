@@ -3,6 +3,7 @@ package dev.droidive.app
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.CredentialStatus
 import dev.droidive.core.security.AndroidKeystoreCredentialVault
 import java.io.File
@@ -40,6 +41,7 @@ class CredentialVaultInstrumentedTest {
         assertEquals(CredentialStatus.NOT_CONFIGURED, vault.view().status)
         vault.store(syntheticKey)
         assertEquals(CredentialStatus.SAVED_NOT_VERIFIED, vault.view().status)
+        assertEquals(ApiProvider.OPENAI, vault.view().provider)
         assertEquals(syntheticKey, vault.load())
 
         val vaultFile = File(context.noBackupFilesDir, "credential_vault_v1.bin")
@@ -52,8 +54,9 @@ class CredentialVaultInstrumentedTest {
         vault.markVerified(true, null)
         assertEquals(CredentialStatus.VERIFIED, vault.view().status)
 
-        vault.store(replacementKey)
+        vault.store(replacementKey, ApiProvider.OPENROUTER)
         assertEquals(CredentialStatus.SAVED_NOT_VERIFIED, vault.view().status)
+        assertEquals(ApiProvider.OPENROUTER, vault.view().provider)
         assertEquals(replacementKey, vault.load())
         assertFalse(String(vaultFile.readBytes(), Charsets.UTF_8).contains(replacementKey))
 
