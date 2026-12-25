@@ -99,6 +99,14 @@ Provisioning checklist when an emulator is available:
 5. Verify helper-app test states through instrumentation only; production code must interact solely through accessibility.
 6. Run messaging branches, unfamiliar acceptance UI, cancellation/process-death scenarios, and record results separately from JVM simulations.
 
+## Debug FLAG button (debuggable builds only)
+
+The Conversation screen exposes a `FLAG` button only when the APK is debuggable. Pressing it requests session stop, waits for cleanup, and writes a bounded debug report to the app's private `files/debug_flags/flag-<timestamp>.txt` plus `latest.txt`. The report includes session state, provider configuration, audio capture/playback counters and levels, credential status without the key, the current transcript, and the recent live activity log; it excludes raw audio, accessibility snapshots, and credentials. Read the latest report from ADB with:
+
+```bash
+adb shell run-as dev.droidive.app cat files/debug_flags/latest.txt
+```
+
 ## Optional owner-authorized live checks
 
 Never run automatically. Require explicit owner authorization, a personally supplied key, a declared spend ceiling, and synthetic content.

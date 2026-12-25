@@ -74,6 +74,37 @@ class GptLiveProtocolTest {
     }
 
     @Test
+    fun silentOutputAudioAndOverlappingTranscriptsDoNotFragmentTurns() {
+        val decoder = GptLiveWireDecoder("c1")
+        val silent = decoder.decode("""{"type":"session.output_audio.delta","delta":"AAAA"}""", 10)
+        assertTrue(silent.isEmpty())
+
+        val u1 = decoder.decode(
+            """{"type":"session.input_transcript.delta","delta":"Hola","start_ms":100,"end_ms":400}""",
+            100,
+        )
+        val a1 = decoder.decode(
+            """{"type":"session.output_transcript.delta","delta":"Hola","start_ms":300,"end_ms":500}""",
+            300,
+        )
+        val u2 = decoder.decode(
+            """{"type":"session.input_transcript.delta","delta":" me escuchas","start_ms":450,"end_ms":900}""",
+            450,
+        )
+        val a2 = decoder.decode(
+            """{"type":"session.output_transcript.delta","delta":"Si","start_ms":1000,"end_ms":1200}""",
+            1000,
+        )
+        val all = u1 + a1 + u2 + a2
+        assertEquals(1, all.count { it is VoiceEvent.UserSpeechStarted })
+        assertEquals("Hola me escuchas", all.filterIsInstance<VoiceEvent.UserTextDelta>().joinToString("") { it.text })
+        val userComplete = all.filterIsInstance<VoiceEvent.UserTurnComplete>()
+        assertEquals(1, userComplete.size)
+        assertEquals(TurnId("u1"), userComplete.single().turnId)
+        assertEquals(1, all.count { it is VoiceEvent.AssistantOutputStarted })
+    }
+
+    @Test
     fun clientMessagesFollowTheDocumentedBaselineShape() {
         val config = VoiceSessionConfig()
         val start = Json.parseToJsonElement(GptLiveProtocol.buildSessionStart(config, "c1")).jsonObject

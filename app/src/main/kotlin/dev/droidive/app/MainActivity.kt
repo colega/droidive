@@ -118,6 +118,7 @@ private fun DroidiveApp(viewModel: DroidiveViewModel = viewModel()) {
             onOpenSetup = { route = "setup" },
             onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
             onDismissError = { viewModel.dismissConversationError() },
+            onFlag = { viewModel.flagConversation() },
         )
 
     val historyCallbacks = HistoryCallbacks(

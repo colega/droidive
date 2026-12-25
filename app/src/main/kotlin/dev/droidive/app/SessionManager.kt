@@ -2,6 +2,7 @@ package dev.droidive.app
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -60,8 +61,10 @@ import dev.droidive.runtime.session.ReconnectDecision
 import dev.droidive.runtime.session.ReconnectPlanner
 import dev.droidive.runtime.session.SessionCommand
 import dev.droidive.runtime.session.VoiceSessionProcessor
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -96,6 +99,7 @@ class SessionManager(
     private val context: Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val debugFlagEnabled = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     private val _state = MutableStateFlow(
         ConversationUiState(
             sessionActive = false,
@@ -106,6 +110,7 @@ class SessionManager(
             estimatedCost = "Estimated cost: $0.0000",
             costCompleteness = "PROVISIONAL",
             canStart = false,
+            debugFlagEnabled = debugFlagEnabled,
         )
     )
     val state: StateFlow<ConversationUiState> = _state
@@ -236,6 +241,71 @@ class SessionManager(
         return !running
     }
 
+    suspend fun flagAndStop(): String? {
+        appendActivity("FLAG pressed")
+        if (running) {
+            requestStop()
+            stopAndAwait(4_000L)
+        }
+        val path = writeFlagReport()
+        val message = if (path != null) "FLAG saved: $path" else "FLAG report could not be written."
+        _state.update { it.copy(statusMessage = message) }
+        return path
+    }
+
+    private suspend fun writeFlagReport(): String? {
+        return try {
+            val dir = File(context.filesDir, "debug_flags").apply { mkdirs() }
+            val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+                .withZone(ZoneId.systemDefault())
+                .format(Instant.now())
+            val state = _state.value
+            val credential = container.credentialVault.view()
+            val report = buildString {
+                appendLine("DroiDive debug flag report")
+                appendLine("capturedAtUtc=${Instant.now()}")
+                appendLine("debuggable=$debugFlagEnabled")
+                appendLine("sessionActive=${state.sessionActive}")
+                appendLine("phase=${state.phase}")
+                appendLine("voiceState=${state.voiceState}")
+                appendLine("taskState=${state.taskState}")
+                appendLine("audioRoute=${state.audioRoute}")
+                appendLine("estimatedCost=${state.estimatedCost}")
+                appendLine("costCompleteness=${state.costCompleteness}")
+                appendLine("statusMessage=${state.statusMessage}")
+                appendLine("errorMessage=${state.errorMessage}")
+                appendLine("startBlockedReason=${state.startBlockedReason}")
+                appendLine("accessibilityNotice=${state.accessibilityNotice}")
+                appendLine("inputFrames=${state.inputFrames}")
+                appendLine("inputLevel=${state.inputLevel}")
+                appendLine("outputAudioBytes=${state.outputAudioBytes}")
+                appendLine("outputAudioLevel=${state.outputAudioLevel}")
+                appendLine("credentialStatus=${credential.status}")
+                appendLine("credentialProvider=${credential.provider}")
+                appendLine("credentialFailureCategory=${credential.failureCategory}")
+                appendLine("accessibilityConnected=${container.accessibilityConnected()}")
+                appendLine("activeProvider=${providerConfig.usageProvider}")
+                appendLine("pricingVersion=${providerConfig.pricingVersion}")
+                appendLine("voiceEndpoint=${providerConfig.voiceEndpoint}")
+                appendLine("voiceModel=${providerConfig.voiceModel}")
+                appendLine("executionModel=${providerConfig.executionModel}")
+                appendLine("memoryModel=${providerConfig.memoryModel}")
+                appendLine("--- transcript ---")
+                state.transcript.forEach { turn ->
+                    appendLine("${turn.speaker}|${turn.status}|${turn.text.replace('\n', ' ')}")
+                }
+                appendLine("--- activity ---")
+                state.activity.forEach { appendLine(it) }
+            }
+            val file = File(dir, "flag-$stamp.txt")
+            file.writeText(report)
+            File(dir, "latest.txt").writeText(report)
+            file.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private suspend fun runSessionLifecycle() {
         var created = false
         try {
@@ -356,6 +426,7 @@ class SessionManager(
             )
         }
         appendActivity("Connecting to ${providerConfig.usageProvider} voice provider")
+        appendActivity("Screen access capability: ${capability.name}")
     }
 
     private suspend fun activateSession(reconnect: Boolean) {
@@ -398,7 +469,8 @@ class SessionManager(
             if (!running) return@collect
             try {
                 handleVoiceEvent(event)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                appendActivity("Event processing error: ${error::class.simpleName}")
                 _state.update { it.copy(statusMessage = "A conversation event could not be processed safely.") }
             }
         }
@@ -562,8 +634,14 @@ class SessionManager(
                     _state.update { it.copy(taskState = "CANCELLED") }
                 }
                 is SessionCommand.StartTask -> startTask(command)
-                is SessionCommand.InspectScreen -> handleReadOnlyInspection()
-                is SessionCommand.ReplyToUser -> deliverClientText(command.text, command.kind)
+                is SessionCommand.InspectScreen -> {
+                    appendActivity("Read-only screen inspection requested")
+                    handleReadOnlyInspection()
+                }
+                is SessionCommand.ReplyToUser -> {
+                    appendActivity("Assistant note: ${command.text.take(80)}")
+                    deliverClientText(command.text, command.kind)
+                }
                 is SessionCommand.RecordUsage -> {
                     scope.launch {
                         container.usageManager.record(command.observation)
@@ -758,11 +836,11 @@ class SessionManager(
         currentGuard?.cancel()
         approvals.revoke("A new task started.")
         val goal = command.goal.ifBlank { processor?.lastFinalUserUtterance().orEmpty() }
+        appendActivity("Task requested: ${goal.ifBlank { "<blank>" }.take(80)}")
         if (goal.isBlank()) {
             deliverClientText("What would you like me to do?", "clarification")
             return
         }
-        appendActivity("Task requested: ${goal.take(80)}")
         val revision = TaskRevision(command.revision.value)
         val guard = TaskGuard(revision)
         currentGuard = guard
@@ -851,7 +929,7 @@ class SessionManager(
             is TaskOutcome.Deferred -> "DEFERRED"
             is TaskOutcome.Uncertain -> "UNCERTAIN"
         }
-        appendActivity("Task outcome: $taskState")
+        appendActivity("Task outcome: $taskState (${summary.take(100)})")
         _state.update { it.copy(taskState = taskState) }
     }
 
@@ -913,7 +991,7 @@ class SessionManager(
         val totalSeconds = if (startedAtRealtime > 0L) elapsedSinceStart() / 1_000 else 0L
         val stamp = "${(totalSeconds / 60).toString().padStart(2, '0')}:${(totalSeconds % 60).toString().padStart(2, '0')}"
         val entry = "$stamp  ${label.take(140)}"
-        _state.update { it.copy(activity = (listOf(entry) + it.activity).take(10)) }
+        _state.update { it.copy(activity = (listOf(entry) + it.activity).take(100)) }
     }
 
     private fun pcmPeak(pcm: ByteArray): Int {

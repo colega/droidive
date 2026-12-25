@@ -277,6 +277,12 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun flagConversation() {
+        viewModelScope.launch {
+            container.sessionManager.flagAndStop()
+        }
+    }
+
     fun dismissConversationError() {
         container.sessionManager.dismissError()
     }

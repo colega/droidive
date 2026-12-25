@@ -46,6 +46,7 @@ data class ConversationUiState(
     val outputAudioBytes: Long = 0,
     val outputAudioLevel: Int = 0,
     val activity: List<String> = emptyList(),
+    val debugFlagEnabled: Boolean = false,
 )
 
 data class ConversationCallbacks(
@@ -54,6 +55,7 @@ data class ConversationCallbacks(
     val onOpenSetup: () -> Unit,
     val onOpenAccessibilitySettings: () -> Unit,
     val onDismissError: () -> Unit,
+    val onFlag: () -> Unit = {},
 )
 
 @Composable
@@ -80,6 +82,13 @@ fun ConversationScreen(state: ConversationUiState, callbacks: ConversationCallba
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedButton(onClick = callbacks.onOpenSetup) { Text("Open setup") }
+                }
+                if (state.debugFlagEnabled) {
+                    OutlinedButton(onClick = callbacks.onFlag) { Text("FLAG") }
+                    Text(
+                        "Debug: stop the conversation and save an investigation report.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 Text("Task: ${state.taskState}", style = MaterialTheme.typography.bodySmall)
                 Text("Audio route: ${state.audioRoute}", style = MaterialTheme.typography.bodySmall)

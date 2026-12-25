@@ -99,6 +99,8 @@ class GptLiveWireDecoder(private val connectionId: String) {
     private var currentAssistantTurnId: TurnId? = null
     private var lastUserTurnId: TurnId? = null
     private var providerSessionId: String? = null
+    private var lastUserTranscriptEndMs: Long? = null
+    private var lastAssistantTranscriptEndMs: Long? = null
 
     fun decode(raw: String, atMs: Long): List<VoiceEvent> {
         val root = try {
@@ -123,13 +125,23 @@ class GptLiveWireDecoder(private val connectionId: String) {
             "session.input_transcript.delta" -> {
                 val delta = stringField(root, "delta") ?: stringField(root, "text")
                     ?: return malformed("Input transcript event is missing text.", atMs)
-                val events = mutableListOf<VoiceEvent>()
+                val startMs = numberField(root, "start_ms")
+                val endMs = numberField(root, "end_ms")
                 val explicit = turnIdField(root, "input")
-                val needsNewTurn = currentUserTurnId == null || (explicit != null && explicit != currentUserTurnId)
+                val gapExceeded = currentUserTurnId != null &&
+                    startMs != null &&
+                    lastUserTranscriptEndMs != null &&
+                    startMs - lastUserTranscriptEndMs!! > USER_TURN_GAP_MS
+                val needsNewTurn = currentUserTurnId == null ||
+                    (explicit != null && explicit != currentUserTurnId) ||
+                    gapExceeded
+                val events = mutableListOf<VoiceEvent>()
                 if (needsNewTurn) {
+                    events.addAll(completeUserTurn(atMs))
                     val previousAssistant = currentAssistantTurnId
                     val turnId = explicit ?: TurnId("u${++userTurnCounter}")
                     currentUserTurnId = turnId
+                    lastUserTranscriptEndMs = endMs ?: startMs
                     events.add(VoiceEvent.UserSpeechStarted(connectionId, atMs, turnId))
                     if (previousAssistant != null) {
                         currentAssistantTurnId = null
@@ -142,6 +154,8 @@ class GptLiveWireDecoder(private val connectionId: String) {
                             )
                         )
                     }
+                } else {
+                    if (endMs != null) lastUserTranscriptEndMs = endMs else if (startMs != null) lastUserTranscriptEndMs = startMs
                 }
                 val turnId = currentUserTurnId ?: return malformed("Input transcript turn is missing.", atMs)
                 events.add(VoiceEvent.UserTextDelta(connectionId, atMs, turnId, delta))
@@ -164,8 +178,19 @@ class GptLiveWireDecoder(private val connectionId: String) {
             "session.output_transcript.delta" -> {
                 val delta = stringField(root, "delta") ?: stringField(root, "text")
                     ?: return malformed("Output transcript event is missing text.", atMs)
-                val (turnId, events) = ensureAssistantTurn(atMs, turnIdField(root, "output"))
+                val startMs = numberField(root, "start_ms")
+                val endMs = numberField(root, "end_ms")
+                val events = mutableListOf<VoiceEvent>()
+                val userTurnEnded = currentUserTurnId != null && (
+                    startMs == null ||
+                        lastUserTranscriptEndMs == null ||
+                        startMs >= lastUserTranscriptEndMs!!
+                    )
+                if (userTurnEnded) events.addAll(completeUserTurn(atMs))
+                val (turnId, turnEvents) = ensureAssistantTurn(atMs, turnIdField(root, "output"), startMs)
+                events.addAll(turnEvents)
                 events.add(VoiceEvent.AssistantTextDelta(connectionId, atMs, turnId, delta))
+                lastAssistantTranscriptEndMs = endMs ?: startMs ?: lastAssistantTranscriptEndMs
                 events
             }
 
@@ -177,7 +202,8 @@ class GptLiveWireDecoder(private val connectionId: String) {
                 } catch (_: IllegalArgumentException) {
                     return malformed("Output audio event contained invalid Base64 data.", atMs)
                 }
-                val (turnId, events) = ensureAssistantTurn(atMs, turnIdField(root, "output"))
+                if (pcm.all { it == 0.toByte() }) return emptyList()
+                val (turnId, events) = ensureAssistantTurn(atMs, turnIdField(root, "output"), null)
                 events.add(VoiceEvent.AssistantAudioDelta(connectionId, atMs, turnId, pcm))
                 events
             }
@@ -289,10 +315,15 @@ class GptLiveWireDecoder(private val connectionId: String) {
         return listOf(VoiceEvent.UserTurnComplete(connectionId, atMs, turnId, finalized = true))
     }
 
-    private fun ensureAssistantTurn(atMs: Long, explicit: TurnId?): Pair<TurnId, MutableList<VoiceEvent>> {
+    private fun ensureAssistantTurn(atMs: Long, explicit: TurnId?, startMs: Long?): Pair<TurnId, MutableList<VoiceEvent>> {
         val events = mutableListOf<VoiceEvent>()
         val current = currentAssistantTurnId
-        if (current != null && (explicit == null || explicit == current)) {
+        val gapExceeded = current != null &&
+            explicit == null &&
+            startMs != null &&
+            lastAssistantTranscriptEndMs != null &&
+            startMs - lastAssistantTranscriptEndMs!! > ASSISTANT_TURN_GAP_MS
+        if (current != null && (explicit == null || explicit == current) && !gapExceeded) {
             return current to events
         }
         if (current != null) {
@@ -300,7 +331,6 @@ class GptLiveWireDecoder(private val connectionId: String) {
             currentAssistantTurnId = null
         }
         val turnId = explicit ?: TurnId("a${++assistantTurnCounter}")
-        events.addAll(completeUserTurn(atMs))
         currentAssistantTurnId = turnId
         events.add(VoiceEvent.AssistantOutputStarted(connectionId, atMs, turnId))
         return turnId to events
@@ -327,6 +357,9 @@ class GptLiveWireDecoder(private val connectionId: String) {
     }
 
     private companion object {
+        const val USER_TURN_GAP_MS = 1_000L
+        const val ASSISTANT_TURN_GAP_MS = 1_500L
+
         val IGNORED_SERVER_EVENTS = setOf(
             "session.updated",
             "session.input_audio.muted",
