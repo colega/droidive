@@ -501,6 +501,44 @@ class TaskCoordinatorTest {
     }
 
     @Test
+    fun notAttemptedNavigationIsFedBackToAgentForAlternativePathInsteadOfFailingTask() = runBlocking {
+        val env = SimEnvironment(Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-draft"))
+        val feedbacks = mutableListOf<String?>()
+        var calls = 0
+        val agent = object : ExecutionAgent {
+            override suspend fun decide(request: ExecutionRequest): AgentDecision {
+                feedbacks.add(request.feedback)
+                calls += 1
+                return if (calls == 1) {
+                    AgentDecision.Action(
+                        Fixtures.proposal(
+                            tool = SemanticTool.OPEN_APP,
+                            arguments = dev.droidive.core.protocol.ActionArguments(appLabel = "YouTube"),
+                            snapshotId = "snapshot-1",
+                        )
+                    )
+                } else {
+                    AgentDecision.GoalVerified("The app is open.")
+                }
+            }
+        }
+        env.dispatchBehavior = { _, _ ->
+            DispatchResult.NotAttempted("I can't open that app from this launcher.")
+        }
+        val interaction = ScriptedInteraction()
+        val outcome = coordinator(env, agent, interaction).run(
+            Fixtures.request(Fixtures.draftScope("Abre YouTube")),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(outcome is TaskOutcome.Succeeded)
+        assertEquals(2, calls)
+        assertTrue(feedbacks[1]!!.contains("not attempted"))
+        assertTrue(feedbacks[1]!!.contains("try a different visible path"))
+        assertEquals(1, env.dispatches.size)
+        assertTrue(interaction.outcomes.none { it.first.contains("not attempted") })
+    }
+
+    @Test
     fun ambiguousApprovalReplyIsRejectedWithoutDispatch() = runBlocking {
         val env = SimEnvironment(Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-draft"))
         val agent = ScriptedAgent(AgentDecision.Action(Fixtures.sendProposal()))

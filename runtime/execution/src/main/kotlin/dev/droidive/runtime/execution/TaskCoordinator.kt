@@ -677,11 +677,17 @@ class TaskCoordinator(
         when (dispatchResult) {
             is DispatchResult.Rejected -> {
                 environment.updateJournal(actionId, JournalState.DISPATCH_REJECTED, detail = dispatchResult.reason)
-                return StepResult.GuardBlocked("The accessibility action was rejected: ${dispatchResult.reason}", retryable = false)
+                return StepResult.GuardBlocked(
+                    "The accessibility action was rejected: ${dispatchResult.reason}. Inspect the current interface and try a different visible path.",
+                    retryable = true,
+                )
             }
             is DispatchResult.NotAttempted -> {
                 environment.updateJournal(actionId, JournalState.DISPATCH_REJECTED, detail = dispatchResult.reason)
-                return StepResult.GuardBlocked("The accessibility action was not attempted: ${dispatchResult.reason}", retryable = false)
+                return StepResult.GuardBlocked(
+                    "The accessibility action was not attempted: ${dispatchResult.reason}. Inspect the current interface and try a different visible path.",
+                    retryable = true,
+                )
             }
             is DispatchResult.Attempted -> Unit
         }

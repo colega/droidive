@@ -46,6 +46,11 @@ class ToolContractsTest {
         assertTrue(ExecutionProposalParser.parse(validType.replace("\"tool\": \"type\"", "\"tool\": \"tap\"")) is ProposalParseResult.Rejected)
         assertTrue(ExecutionProposalParser.parse(validType.replace("\"mode\": \"replace\"", "\"mode\": \"overwrite\"")) is ProposalParseResult.Rejected)
         assertTrue(ExecutionProposalParser.parse(validType.replace("\"nodeRef\": \"n2\"", "\"nodeRef\": \"button-send\"")) is ProposalParseResult.Rejected)
+        val wrongKey = ExecutionProposalParser.parse(validType.replace("\"tool\": \"type\"", "\"tool\": \"tap\"").replace("\"nodeRef\": \"n2\"", "\"ref\": \"n2\""))
+        assertTrue(wrongKey is ProposalParseResult.Rejected)
+        val message = (wrongKey as ProposalParseResult.Rejected).reason
+        assertTrue(message.contains("Allowed arguments: nodeRef"))
+        assertTrue(message.contains("nodeRef"))
         assertTrue(ExecutionProposalParser.parse(validType.replace("\"nodeRef\": \"n2\"", "\"nodeRef\": \"n2\", \"extra\": \"x\"")) is ProposalParseResult.Rejected)
         assertTrue(ExecutionProposalParser.parse(validType.replace("\"kind\": \"field_text_equals\"", "\"kind\": \"mystery\"")) is ProposalParseResult.Rejected)
         assertTrue(ExecutionProposalParser.parse(validType.replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")) is ProposalParseResult.Rejected)

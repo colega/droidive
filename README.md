@@ -9,7 +9,7 @@ DroiDive connects directly to OpenAI or OpenRouter with the owner's personal API
 Implemented scope is phases 0–4 of `IMPLEMENTATION_PLAN.md`:
 
 - **Setup and trust:** versioned informed acceptance, Keystore-protected personal key storage, masked key UI, capability gates.
-- **Voice, history, and cost:** manual session start/stop, foreground microphone service, duplex PCM engine, Bluetooth/route/focus handling, GPT-Live WebSocket adapter, interruption and reconnect handling, local searchable transcripts, live activity and capture/playback level feedback, versioned estimated cost ledger.
+- **Voice, history, and cost:** manual session start/stop, foreground microphone service, duplex PCM engine, Bluetooth/route/focus handling, GPT-Live WebSocket adapter, interruption and reconnect handling, local searchable transcripts, live activity and capture/playback level feedback, floating Start/Stop/FLAG/last-turn controls while minimized (requires Display over other apps), versioned estimated cost ledger.
 - **Generic perception:** on-demand accessibility snapshots, deterministic sanitization and compaction, bounded hierarchical JSON, resource limits and metrics.
 - **Supervised execution:** client-owned risk classification and authorization, context-bound verbal approval, generic semantic accessibility actions, launcher-mediated application opening, durable action journal, evidence-based verification, cancellation and duplicate-effect protection.
 - **Persistent memory:** conversation summaries, provenance-aware facts, explicit/inference distinction, selective retrieval, conflict handling, correction, deletion, and suppression of deleted facts.
@@ -52,7 +52,7 @@ No automatic wake-word or Bluetooth-button activation exists. No capture starts 
 
 ## Verification status
 
-Offline JVM verification passed on the current repository state: 90 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation. Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but no emulator binary or `/dev/kvm` is available in the current environment, so they have not been executed. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
+Offline JVM verification passed on the current repository state: 111 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation (105 offline verification tests plus 6 audio tests). Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but the environment has no `/dev/kvm`; live device checks are tracked separately. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
 
 ## Privacy and security summary
 
@@ -71,7 +71,7 @@ See `docs/privacy/data-handling.md` for details.
 
 - No live provider validation has been performed. GPT-Live 1.2 wire names and session behavior are implemented as a documented candidate baseline and require owner-authorized LV-01..LV-04 checks.
 - The OpenAI and OpenRouter execution-agent and memory-extraction adapters use the Responses API structured-output contract and are tested against local in-process mock servers only. Live model entitlement and behavior remain unverified. OpenRouter realtime is an alpha endpoint and requires an OpenRouter key with alpha access.
-- No emulator or physical device was available for instrumented tests or cross-application accessibility scenarios. During live emulator debugging, microphone input measured silence (-77 dB), so the Conversation screen now shows microphone capture level/frames, assistant audio bytes/level, and a live activity log to distinguish capture problems from playback or provider problems.
+- No emulator or physical device was available for instrumented tests or cross-application accessibility scenarios. During live emulator debugging, microphone input measured silence (-77 dB), so the Conversation screen now shows microphone capture level/frames, assistant audio bytes/level, and a live activity log to distinguish capture problems from playback or provider problems. Floating controls require the user-granted Display over other apps permission and were verified on the emulator, not a physical device.
 - Bluetooth, echo cancellation, call interruption, background lifecycle, and manufacturer-specific behavior require physical-device checks.
 - The GPT-Live interruption path currently suppresses obsolete output locally until the next user turn; the documented provider-supported interruption procedure must be validated live.
 - Memory extraction is launched when a session ends while the app process is alive; there is no durable pending-extraction job across process termination.

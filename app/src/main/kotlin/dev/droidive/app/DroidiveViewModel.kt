@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -112,6 +113,7 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
         val microphone = granted(Manifest.permission.RECORD_AUDIO)
         val notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
         val accessibility = container.accessibilityConnected()
+        val overlay = Settings.canDrawOverlays(app)
         val locked = container.isDeviceLocked()
         val credentialReady = credential.status != CredentialStatus.NOT_CONFIGURED &&
             credential.status != CredentialStatus.REJECTED &&
@@ -136,6 +138,7 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
             microphoneGranted = microphone,
             notificationsGranted = notifications,
             accessibilityEnabled = accessibility,
+            overlayGranted = overlay,
             deviceLocked = locked,
             canStartVoice = canStart,
             canControlOtherApps = canControl,
@@ -269,6 +272,34 @@ class DroidiveViewModel(application: Application) : AndroidViewModel(application
         }
         val intent = Intent(app, VoiceSessionService::class.java).setAction(VoiceSessionService.ACTION_START)
         ContextCompat.startForegroundService(app, intent)
+        if (Settings.canDrawOverlays(app)) startFloatingControlsService()
+    }
+
+    fun showFloatingControls() {
+        if (!Settings.canDrawOverlays(app)) {
+            Toast.makeText(app, "Allow display over other apps, then tap Show floating controls again.", Toast.LENGTH_LONG).show()
+            openOverlaySettings()
+            return
+        }
+        startFloatingControlsService()
+    }
+
+    private fun startFloatingControlsService() {
+        runCatching {
+            val intent = Intent(app, FloatingControlsService::class.java).setAction(FloatingControlsService.ACTION_SHOW)
+            ContextCompat.startForegroundService(app, intent)
+        }.onFailure {
+            Toast.makeText(app, "Floating controls could not be started.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openOverlaySettings() {
+        runCatching {
+            app.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     fun stopConversation() {

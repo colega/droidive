@@ -105,6 +105,51 @@ class GptLiveProtocolTest {
     }
 
     @Test
+    fun errorAndIgnoredServerEventsAreClassifiedWithoutBreakingTheSession() {
+        val decoder = GptLiveWireDecoder("c1")
+        val auth = decoder.decode("""{"type":"error","error":{"code":"invalid_api_key","message":"x"}}""", 10).single()
+        assertTrue(auth is VoiceEvent.ProviderError)
+        assertEquals("AUTHENTICATION", (auth as VoiceEvent.ProviderError).category)
+        assertFalse(auth.recoverable)
+
+        val rate = decoder.decode("""{"type":"error","error":{"code":"rate_limit_exceeded"}}""", 20).single() as VoiceEvent.ProviderError
+        assertEquals("RATE_LIMITED", rate.category)
+        assertTrue(rate.recoverable)
+
+        val protocol = decoder.decode("""{"type":"error","error":{"code":"invalid_json"}}""", 30).single() as VoiceEvent.ProviderError
+        assertEquals("PROTOCOL", protocol.category)
+        assertTrue(protocol.recoverable)
+
+        assertTrue(decoder.decode("""{"type":"session.updated","event_id":"ignored"}""", 40).isEmpty())
+        val unsupported = decoder.decode("""{"type":"response.audio.delta","delta":"AAAA"}""", 50).single()
+        assertTrue(unsupported is VoiceEvent.ProviderError)
+    }
+
+    @Test
+    fun timingGapsSplitTurnsAndUsageAndCloseFinalizeOpenTurns() {
+        val decoder = GptLiveWireDecoder("c1")
+        val events = mutableListOf<VoiceEvent>()
+        events += decoder.decode("""{"type":"session.started","event_id":"e0","session":{"id":"ps-1","model":"gpt-live-1.2"}}""", 0)
+        events += decoder.decode("""{"type":"session.input_transcript.delta","delta":"Hola","start_ms":0,"end_ms":100}""", 100)
+        events += decoder.decode("""{"type":"session.input_transcript.delta","delta":"Adios","start_ms":1200,"end_ms":1300}""", 1200)
+        events += decoder.decode("""{"type":"session.output_transcript.delta","delta":"Hola","start_ms":1400,"end_ms":1500}""", 1400)
+        events += decoder.decode("""{"type":"session.output_transcript.delta","delta":"Adios","start_ms":3200,"end_ms":3300}""", 3200)
+        events += decoder.decode("""{"type":"session.usage.updated","event_id":"u1","usage":{"active_seconds":45,"paused_seconds":5}}""", 3400)
+        events += decoder.decode("""{"type":"session.closed","event_id":"c1","reason":"close_requested","usage":{"seconds":60}}""", 3500)
+
+        assertEquals(2, events.count { it is VoiceEvent.UserSpeechStarted })
+        assertEquals(2, events.count { it is VoiceEvent.UserTurnComplete })
+        assertEquals(2, events.count { it is VoiceEvent.AssistantOutputStarted })
+        assertEquals(2, events.count { it is VoiceEvent.AssistantTurnComplete })
+        val usage = events.filterIsInstance<VoiceEvent.UsageUpdated>().single()
+        assertEquals(45L, usage.activeSeconds)
+        assertEquals(5L, usage.standbySeconds)
+        val closed = events.filterIsInstance<VoiceEvent.SessionClosed>().single()
+        assertEquals(60L, closed.activeSeconds)
+        assertTrue(closed.graceful)
+    }
+
+    @Test
     fun clientMessagesFollowTheDocumentedBaselineShape() {
         val config = VoiceSessionConfig()
         val start = Json.parseToJsonElement(GptLiveProtocol.buildSessionStart(config, "c1")).jsonObject
@@ -116,6 +161,7 @@ class GptLiveProtocolTest {
         assertEquals("audio/pcm", session["audio"]!!.jsonObject["format"]!!.jsonObject["type"]!!.jsonPrimitive.content)
         val audio = Json.parseToJsonElement(GptLiveProtocol.buildInputAudioAppend(PcmFrame(byteArrayOf(1, 2, 3), 24_000, 1))).jsonObject
         assertEquals("session.input_audio.append", audio["type"]!!.jsonPrimitive.content)
+        assertEquals(setOf("type", "audio"), audio.keys)
         assertArrayEquals(byteArrayOf(1, 2, 3), Base64.getDecoder().decode(audio["audio"]!!.jsonPrimitive.content))
         val context = Json.parseToJsonElement(
             GptLiveProtocol.buildContextUpdate(VoiceContextUpdate(summary = "s".repeat(5_000), gapMarker = "gap"))

@@ -130,6 +130,49 @@ class VoiceSessionProcessorTest {
     }
 
     @Test
+    fun readOnlyCapabilityInspectsScreenWithoutStartingAnExecutionTask() {
+        val p = processor(DelegationCapability.READ_ONLY)
+        p.onVoiceEvent(VoiceEvent.SessionReady("c1", 0))
+        p.onVoiceEvent(VoiceEvent.UserSpeechStarted("c1", 100, TurnId("u1")))
+        p.onVoiceEvent(VoiceEvent.UserTextDelta("c1", 120, TurnId("u1"), "What is on the screen?"))
+        p.onVoiceEvent(VoiceEvent.UserTurnComplete("c1", 150, TurnId("u1"), true))
+        val commands = p.onVoiceEvent(VoiceEvent.DelegationRequested("c1", 200, "d1"))
+        assertTrue(commands.none { it is SessionCommand.StartTask })
+        assertTrue(commands.any { it is SessionCommand.InspectScreen && it.delegationId.value == "d1" })
+    }
+
+    @Test
+    fun usageObservationCarriesConfiguredProviderVoiceModelAndPricingVersion() {
+        val p = VoiceSessionProcessor(
+            sessionId = sessionId,
+            initialConnectionId = connection,
+            generation = 1,
+            config = VoiceSessionConfig(),
+            capability = DelegationCapability.EXECUTION,
+            provider = "openrouter",
+            usageModel = "openai/gpt-live-1.2",
+            pricingVersion = PricingCatalogs.OPENROUTER_PUBLISHED_VERSION,
+        )
+        p.onVoiceEvent(VoiceEvent.SessionReady("c1", 0))
+        val usage = p.onVoiceEvent(
+            VoiceEvent.UsageUpdated(
+                "c1",
+                1_000,
+                "ps-1",
+                activeSeconds = 30,
+                sourceEventId = "u1",
+                sourceEventType = "session.usage.updated",
+            )
+        ).filterIsInstance<SessionCommand.RecordUsage>().single().observation
+        assertEquals("openrouter", usage.provider)
+        assertEquals("openai/gpt-live-1.2", usage.model)
+        assertEquals(PricingCatalogs.OPENROUTER_PUBLISHED_VERSION, usage.pricingVersion)
+        val ledger = CostLedger(PricingCatalogs.published())
+        ledger.reconcile(usage)
+        assertEquals(0, ledger.total().totalUsd.compareTo(java.math.BigDecimal("0.025")))
+    }
+
+    @Test
     fun usageEventsBecomeCumulativeReconciledCostAndReconnectDiscardsOldConnectionEvents() {
         val p = processor()
         p.onVoiceEvent(VoiceEvent.SessionReady("c1", 0))
@@ -172,5 +215,14 @@ class VoiceSessionProcessorTest {
         assertEquals("Write a message", finalized.text)
         val delegation = p.onVoiceEvent(VoiceEvent.DelegationRequested("c1", 130, "d1"))
         assertNotNull(delegation.filterIsInstance<SessionCommand.StartTask>().singleOrNull())
+    }
+
+    @Test
+    fun delegationWithNoFinalizedUserTurnProducesBlankGoalForCallerClarification() {
+        val p = processor()
+        p.onVoiceEvent(VoiceEvent.SessionReady("c1", 0))
+        val commands = p.onVoiceEvent(VoiceEvent.DelegationRequested("c1", 200, "d1"))
+        val start = commands.filterIsInstance<SessionCommand.StartTask>().single()
+        assertEquals("", start.goal)
     }
 }

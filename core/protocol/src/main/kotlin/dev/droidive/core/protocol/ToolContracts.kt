@@ -202,7 +202,11 @@ object ExecutionProposalParser {
         val argKeys = toolArgumentKeys.getValue(tool)
         val unknownArgs = argsObj.keys - argKeys
         if (unknownArgs.isNotEmpty()) {
-            return ProposalParseResult.Rejected("Unsupported arguments for $toolName: ${unknownArgs.sorted().joinToString(", ")}.")
+            val allowed = argKeys.sorted().joinToString(", ").ifEmpty { "(none)" }
+            return ProposalParseResult.Rejected(
+                "Unsupported arguments for $toolName: ${unknownArgs.sorted().joinToString(", ")}. Allowed arguments: $allowed. " +
+                    "Use the snapshot field 'ref' as argument 'nodeRef' for node-targeting tools."
+            )
         }
         val argumentError = validateArguments(tool, argsObj)
         if (argumentError != null) return ProposalParseResult.Rejected(argumentError)

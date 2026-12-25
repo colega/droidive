@@ -19,6 +19,12 @@ import dev.droidive.runtime.execution.ExecutionRequest
 import dev.droidive.runtime.execution.TaskIntentPlanner
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -44,6 +50,33 @@ class OpenAiAdaptersTest {
     }
 
     private fun baseUrl(): String = server.url("/").toString().trimEnd('/')
+
+    private fun assertSchemaShape(element: JsonElement, path: String = "$") {
+        when (element) {
+            is JsonObject -> {
+                if ("const" in element) {
+                    assertTrue("$path const must declare type", "type" in element)
+                }
+                val properties = element["properties"] as? JsonObject
+                if (properties != null) {
+                    val required = element["required"] as? JsonArray
+                    if (required != null) {
+                        val names = properties.keys
+                        required.forEach { entry ->
+                            val name = (entry as JsonPrimitive).content
+                            assertTrue("$path required '$name' must exist in properties", names.contains(name))
+                        }
+                    }
+                    properties.forEach { (key, value) ->
+                        assertSchemaShape(value, "$path.properties.$key")
+                    }
+                }
+                element["items"]?.let { assertSchemaShape(it, "$path.items") }
+            }
+            is JsonArray -> element.forEachIndexed { index, item -> assertSchemaShape(item, "$path[$index]") }
+            else -> Unit
+        }
+    }
 
     @Test
     fun credentialValidatorClassifiesProviderResponsesWithoutDescribingNetworkFailureAsInvalidKey() = runBlocking {
@@ -80,6 +113,24 @@ class OpenAiAdaptersTest {
     }
 
     @Test
+    fun openAiProviderConfigUsesOpenAiEndpointsAndModelNames() {
+        val config = ProviderConfigs.forProvider(ApiProvider.OPENAI)
+        assertEquals("openai", config.usageProvider)
+        assertEquals("https://api.openai.com", config.responsesBaseUrl)
+        assertEquals("gpt-5.4-mini", config.executionModel)
+        assertEquals("gpt-5.4-mini", config.memoryModel)
+        assertEquals("gpt-live-1.2", config.voicePricingModel)
+        assertEquals(GptLiveProtocol.DEFAULT_ENDPOINT, config.voiceEndpoint)
+        assertEquals(PricingCatalogs.PUBLISHED_VERSION, config.pricingVersion)
+    }
+
+    @Test
+    fun structuredResponseSchemasHaveTypedConstsAndConsistentRequiredProperties() {
+        assertSchemaShape(Json.parseToJsonElement(OpenAiExecutionAgent.DECISION_SCHEMA))
+        assertSchemaShape(Json.parseToJsonElement(OpenAiMemoryExtractionClient.SCHEMA))
+    }
+
+    @Test
     fun openRouterProviderConfigUsesOpenRouterEndpointsAndModelSlugs() = runBlocking {
         val config = ProviderConfigs.forProvider(ApiProvider.OPENROUTER)
         assertEquals("openrouter", config.usageProvider)
@@ -103,6 +154,9 @@ class OpenAiAdaptersTest {
         val request = server.takeRequest()
         assertEquals("/api/v1/key", request.path)
         assertEquals("Bearer synthetic-openrouter-key", request.getHeader("Authorization"))
+
+        server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
+        assertEquals(ProviderValidationCategory.AUTHENTICATION_FAILED, validator.validate("synthetic-openrouter-key").category)
     }
 
     @Test
@@ -134,6 +188,107 @@ class OpenAiAdaptersTest {
         assertTrue(sent.contains("\"strict\":false"))
         assertTrue(sent.contains("\"store\":false"))
         assertFalse(sent.contains("synthetic-key"))
+    }
+
+    @Test
+    fun executionAgentReturnsSanitizedFailureWhenProviderRejectsRequest() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"synthetic schema detail\"}}"))
+        val agent = OpenAiExecutionAgent(
+            credentialProvider = { "synthetic-key" },
+            client = OpenAiResponsesClient(baseUrl = baseUrl()),
+        )
+        val snapshot = SnapshotObservation.Available(
+            snapshotId = SnapshotId("snapshot-1"),
+            generation = 1,
+            appPackage = "fixture",
+            windowId = 1,
+            screenFingerprint = "fp",
+            complete = true,
+            nodes = listOf(ObservedNode("n1", "button", null, "Send", false, true, listOf("click"), null, null)),
+        )
+        val decision = agent.decide(
+            ExecutionRequest(
+                taskId = TaskId("task-1"),
+                revision = TaskRevision(1),
+                goal = "Send it",
+                scope = TaskIntentPlanner.scopeFor("Send it"),
+                snapshot = snapshot,
+            )
+        )
+        assertTrue(decision is AgentDecision.Failed)
+        val failure = decision as AgentDecision.Failed
+        assertTrue(failure.reason.contains("HTTP 400"))
+        assertFalse(failure.reason.contains("synthetic schema detail"))
+    }
+
+    @Test
+    fun executionAgentRetriesMalformedJsonAndBadToolArgumentsThenSucceeds() = runBlocking {
+        val invalidArgs = """{"schemaVersion":1,"type":"action","proposal":{"schemaVersion":1,"taskId":"task-1","revision":1,"snapshotId":"snapshot-1","tool":"tap","arguments":{"ref":"n2"},"proposedRisk":"navigation"}}"""
+        val validDecision = """{"schemaVersion":1,"type":"action","proposal":{"schemaVersion":1,"taskId":"task-1","revision":1,"snapshotId":"snapshot-1","tool":"type","arguments":{"nodeRef":"n2","text":"Hello","mode":"replace"},"proposedRisk":"reversible_editing","expectedEffect":{"kind":"field_text_equals","recipient":"Morgan Example","text":"Hello"},"evidenceRefs":["n2"]}}"""
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{\"id\":\"r1\",\"output_text\":\"not json at all\"}"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{\"id\":\"r2\",\"output_text\":${JsonPrimitive(invalidArgs)}}"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{\"id\":\"r3\",\"output_text\":${JsonPrimitive(validDecision)}}"))
+        val agent = OpenAiExecutionAgent(
+            credentialProvider = { "synthetic-key" },
+            client = OpenAiResponsesClient(baseUrl = baseUrl()),
+        )
+        val snapshot = SnapshotObservation.Available(
+            snapshotId = SnapshotId("snapshot-1"),
+            generation = 1,
+            appPackage = "fixture",
+            windowId = 1,
+            screenFingerprint = "fp",
+            complete = true,
+            nodes = listOf(ObservedNode("n2", "text_field", "Message", "", true, true, listOf("set_text"), null, null)),
+        )
+        val outcome = agent.decide(
+            ExecutionRequest(
+                taskId = TaskId("task-1"),
+                revision = TaskRevision(1),
+                goal = "Draft a message to Morgan Example",
+                scope = TaskIntentPlanner.scopeFor("Draft a message to Morgan Example"),
+                snapshot = snapshot,
+            )
+        )
+        assertTrue(outcome is AgentDecision.Action)
+        assertEquals(3, server.requestCount)
+        server.takeRequest()
+        val second = server.takeRequest().body.readUtf8()
+        val third = server.takeRequest().body.readUtf8()
+        assertTrue(second.contains("protocol_correction"))
+        assertTrue(third.contains("Allowed arguments"))
+    }
+
+    @Test
+    fun executionAgentParsesGoalVerifiedAndFailedDecisions() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                "{\"id\":\"resp-goal-1\",\"output_text\":\"{\\\"schemaVersion\\\":1,\\\"type\\\":\\\"goal_verified\\\",\\\"summary\\\":\\\"Draft ready.\\\",\\\"evidenceRefs\\\":[\\\"n1\\\"]}\"}"
+            )
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                "{\"id\":\"resp-fail-1\",\"output_text\":\"{\\\"schemaVersion\\\":1,\\\"type\\\":\\\"failed\\\",\\\"reason\\\":\\\"Cannot find the control.\\\"}\"}"
+            )
+        )
+        val agent = OpenAiExecutionAgent(
+            credentialProvider = { "synthetic-key" },
+            client = OpenAiResponsesClient(baseUrl = baseUrl()),
+        )
+        val snapshot = SnapshotObservation.Unavailable("synthetic")
+        val request = ExecutionRequest(
+            taskId = TaskId("task-1"),
+            revision = TaskRevision(1),
+            goal = "Check the result",
+            scope = TaskIntentPlanner.scopeFor("Check the result"),
+            snapshot = snapshot,
+        )
+        val verified = agent.decide(request)
+        assertTrue(verified is AgentDecision.GoalVerified)
+        assertEquals("Draft ready.", (verified as AgentDecision.GoalVerified).summary)
+        val failed = agent.decide(request)
+        assertTrue(failed is AgentDecision.Failed)
+        assertEquals("Cannot find the control.", (failed as AgentDecision.Failed).reason)
     }
 
     @Test
@@ -280,6 +435,25 @@ class OpenAiAdaptersTest {
     }
 
     @Test
+    fun memoryExtractionClientFailsFastWithoutNetworkWhenUnconfiguredOrOversized() = runBlocking {
+        val missing = OpenAiMemoryExtractionClient(credentialProvider = { null })
+        val missingResult = missing.extract("synthetic transcript")
+        assertEquals("No personal API key is configured.", missingResult.failure)
+        val client = OpenAiMemoryExtractionClient(
+            credentialProvider = { "synthetic-key" },
+            client = OpenAiResponsesClient(baseUrl = baseUrl()),
+        )
+        val oversized = client.extract("x".repeat(129 * 1024))
+        assertTrue(oversized.failure!!.contains("size limit"))
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"synthetic\"}}"))
+        val failed = client.extract("synthetic transcript")
+        assertTrue(failed.jsonText == null)
+        assertTrue(failed.failure!!.contains("HTTP 400"))
+    }
+
+    @Test
     fun memoryExtractionClientRecordsSeparateUsageCategory() = runBlocking {
         val extraction = """{"schemaVersion":1,"candidates":[]}"""
         val response = "{\"id\":\"resp-mem-1\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":${kotlinx.serialization.json.JsonPrimitive(extraction)}}]}],\"usage\":{\"input_tokens\":500,\"output_tokens\":20}}"
@@ -288,7 +462,10 @@ class OpenAiAdaptersTest {
         val client = OpenAiMemoryExtractionClient(
             credentialProvider = { "synthetic-key" },
             client = OpenAiResponsesClient(baseUrl = baseUrl()),
+            model = "openai/gpt-5.4-mini",
             usageRecorder = { recorded.add(it) },
+            provider = "openrouter",
+            pricingVersion = "openrouter-2026-12-25",
         )
         val result = client.extract("User: synthetic preference statement")
         assertNotNull(result.jsonText)
@@ -296,6 +473,39 @@ class OpenAiAdaptersTest {
         assertEquals(1, recorded.size)
         assertEquals(UsageCategory.MEMORY_EXTRACTION, recorded.single().category)
         assertEquals("resp-mem-1", recorded.single().providerResponseId)
+        assertEquals("openrouter", recorded.single().provider)
+        assertEquals("openai/gpt-5.4-mini", recorded.single().model)
+        assertEquals("openrouter-2026-12-25", recorded.single().pricingVersion)
         assertTrue(recorded.single().sourceEventType.contains("response"))
+    }
+
+    @Test
+    fun executionAgentUsesConfiguredProviderAndPricingVersionForUsage() = runBlocking {
+        val decisionJson = """{"schemaVersion":1,"type":"goal_verified","summary":"done","evidenceRefs":[]}"""
+        val response = "{\"id\":\"resp-or-exec-1\",\"output_text\":${JsonPrimitive(decisionJson)},\"usage\":{\"input_tokens\":1000,\"output_tokens\":100}}"
+        server.enqueue(MockResponse().setResponseCode(200).setBody(response))
+        val recorded = mutableListOf<UsageObservation>()
+        val agent = OpenAiExecutionAgent(
+            credentialProvider = { "synthetic-key" },
+            client = OpenAiResponsesClient(baseUrl = baseUrl() + "/api"),
+            model = "openai/gpt-5.4-mini",
+            usageRecorder = { recorded.add(it) },
+            provider = "openrouter",
+            pricingVersion = "openrouter-2026-12-25",
+        )
+        val outcome = agent.decide(
+            ExecutionRequest(
+                taskId = TaskId("task-1"),
+                revision = TaskRevision(1),
+                goal = "Check",
+                scope = TaskIntentPlanner.scopeFor("Check"),
+                snapshot = SnapshotObservation.Unavailable("synthetic"),
+            )
+        )
+        assertTrue(outcome is AgentDecision.GoalVerified)
+        val usage = recorded.single()
+        assertEquals("openrouter", usage.provider)
+        assertEquals("openai/gpt-5.4-mini", usage.model)
+        assertEquals("openrouter-2026-12-25", usage.pricingVersion)
     }
 }

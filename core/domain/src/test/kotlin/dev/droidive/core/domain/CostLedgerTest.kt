@@ -182,4 +182,37 @@ class CostLedgerTest {
         val memory = published.find("openai", "gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.REQUEST, null)
         assertEquals(null, memory)
     }
+
+    @Test
+    fun openRouterPublishedRatesReconcileExecutionAndMemoryUsageUnderProviderVersion() {
+        val published = PricingCatalogs.published()
+        val version = PricingCatalogs.OPENROUTER_PUBLISHED_VERSION
+        val activeVoice = published.find("openrouter", "openai/gpt-live-1.2", UsageCategory.VOICE_DURATION, RateClass.ACTIVE_AUDIO, version)
+        assertEquals(0, activeVoice!!.rateUsd.compareTo(BigDecimal("0.05")))
+        val inputRate = published.find("openrouter", "openai/gpt-5.4-mini", UsageCategory.EXECUTION_REASONING, RateClass.TEXT_INPUT, version)
+        assertEquals(0, inputRate!!.rateUsd.compareTo(BigDecimal("0.75")))
+        val outputRate = published.find("openrouter", "openai/gpt-5.4-mini", UsageCategory.MEMORY_EXTRACTION, RateClass.TEXT_OUTPUT, version)
+        assertEquals(0, outputRate!!.rateUsd.compareTo(BigDecimal("4.50")))
+
+        val ledger = CostLedger(published)
+        val usage = UsageObservation(
+            sessionId = session,
+            connectionId = connection,
+            provider = "openrouter",
+            providerSessionId = null,
+            providerResponseId = "resp-or-synthetic",
+            sourceEventId = "source-or-synthetic",
+            sourceEventType = "response.completed",
+            measurementMode = MeasurementMode.PER_OPERATION,
+            category = UsageCategory.EXECUTION_REASONING,
+            model = "openai/gpt-5.4-mini",
+            unit = UsageUnit.TOKEN,
+            tokenUsage = TokenUsage(1_000, 200, 100),
+            pricingVersion = version,
+            final = true,
+            observedAtUtc = Instant.parse("2026-12-25T10:00:00Z"),
+        )
+        assertTrue(ledger.reconcile(usage) is ReconcileOutcome.Accepted)
+        assertEquals(0, ledger.total().totalUsd.compareTo(BigDecimal("0.001065")))
+    }
 }

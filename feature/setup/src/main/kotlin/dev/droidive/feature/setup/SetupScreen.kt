@@ -49,6 +49,7 @@ data class SetupUiState(
     val microphoneGranted: Boolean,
     val notificationsGranted: Boolean,
     val accessibilityEnabled: Boolean,
+    val overlayGranted: Boolean = false,
     val deviceLocked: Boolean,
     val canStartVoice: Boolean,
     val canControlOtherApps: Boolean,
@@ -66,6 +67,7 @@ data class SetupCallbacks(
     val onRequestMicrophone: () -> Unit,
     val onRequestNotifications: () -> Unit,
     val onOpenAccessibilitySettings: () -> Unit,
+    val onOpenOverlaySettings: () -> Unit = {},
     val onOpenNotificationSettings: () -> Unit,
     val onDismissMessage: () -> Unit,
     val onSelectProvider: (ApiProvider) -> Unit = {},
@@ -198,7 +200,7 @@ fun SetupScreen(state: SetupUiState, callbacks: SetupCallbacks) {
                         ApiProvider.OPENROUTER -> "OpenRouter"
                     }
                     Text(
-                        "The saved key belongs to $storedLabel. Save a $providerLabel key to switch providers.",
+                        "The saved key belongs to $storedLabel. Save a new $providerLabel key to switch providers.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -229,11 +231,17 @@ fun SetupScreen(state: SetupUiState, callbacks: SetupCallbacks) {
                     callbacks.onRequestNotifications,
                     "Grant notifications",
                 )
-                CapabilityRow(
+                 CapabilityRow(
                     "Accessibility interface access",
                     state.accessibilityEnabled,
                     callbacks.onOpenAccessibilitySettings,
                     "Open accessibility settings",
+                )
+                CapabilityRow(
+                    "Display over other apps",
+                    state.overlayGranted,
+                    callbacks.onOpenOverlaySettings,
+                    "Open overlay settings",
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = callbacks.onOpenNotificationSettings) { Text("Notification settings") }

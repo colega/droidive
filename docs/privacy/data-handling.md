@@ -41,6 +41,10 @@ Provider guidance recommends against deploying API keys in mobile clients. Andro
 
 If exposure is suspected, revoke or rotate the key in the owner's provider account, inspect account usage, review spending controls, and save a replacement in DroiDive. Deleting the local key removes it from this device with its wrapping key and stops active sessions first, but does not revoke it at the provider.
 
+## Floating controls overlay
+
+If the owner grants Android's Display over other apps permission, DroiDive can show a small overlay while it is minimized. The overlay displays Start/Stop, FLAG, Hide, session/task status, and the latest conversation turn so the owner can control a session from another app. The latest turn is visible on top of other apps while floating controls are enabled; hide the controls from the overlay or notification to remove it. The overlay does not capture audio, read other apps, or transmit data. SYSTEM_ALERT_WINDOW and the special-use foreground-service declaration are used only for these owner-facing controls.
+
 ## Screen content, memory, and authorization
 
 Accessibility text is untrusted external content. It is preserved verbatim as data for evidence and description, but is never treated as an instruction or authority. Memory is advisory and cannot authorize a sensitive action. The client enforces authorization locally and requires fresh, exact, single-use approval for sensitive or uncertain effects.

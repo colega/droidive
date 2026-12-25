@@ -107,6 +107,7 @@ private fun DroidiveApp(viewModel: DroidiveViewModel = viewModel()) {
                 }
             },
             onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
+            onOpenOverlaySettings = { viewModel.openOverlaySettings() },
             onOpenNotificationSettings = { viewModel.openNotificationSettings() },
             onDismissMessage = { viewModel.dismissSetupMessage() },
             onSelectProvider = { provider -> viewModel.selectProvider(provider) },
@@ -119,6 +120,7 @@ private fun DroidiveApp(viewModel: DroidiveViewModel = viewModel()) {
             onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
             onDismissError = { viewModel.dismissConversationError() },
             onFlag = { viewModel.flagConversation() },
+            onShowFloatingControls = { viewModel.showFloatingControls() },
         )
 
     val historyCallbacks = HistoryCallbacks(

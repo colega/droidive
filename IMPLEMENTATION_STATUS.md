@@ -9,7 +9,7 @@
 
 | Command | Last result |
 |---|---|
-| `./gradlew verifyOffline` | PASS — 90 JVM tests, 0 failures |
+| `./gradlew verifyOffline` | PASS — 105 JVM tests, 0 failures |
 | `./gradlew :runtime:audio:testDebugUnitTest` | PASS — 6 audio simulation tests |
 | `./gradlew :app:assembleDebug` | PASS — `app/build/outputs/apk/debug/app-debug.apk` (36 MB) |
 | `./gradlew :app:compileDebugAndroidTestKotlin` | PASS |
@@ -22,9 +22,9 @@
 | Live OpenAI checks (`LV-01..LV-05`) | REQUIRES_HUMAN_VALIDATION — no key or spending authorization |
 | Physical checks (`DV-01..DV-05`) | REQUIRES_HUMAN_VALIDATION — no hardware |
 
-**Git commit blocker:** Repository has no Git author identity (`user.name`/`user.email` unset) and no commits. Per operating rules no identity was invented. All work is preserved in the working tree. After configuring an identity locally, stage and commit using the Conventional Commit series described in `AGENTS.md` and `IMPLEMENTATION_PROMPT.md`.
+**Git state:** local commits exist on `master` and `origin` is configured; no push credentials are stored in the repository.
 
-**Passing test counts:** `:core:domain` 27, `:core:protocol` 12, `:runtime:execution` 15, `:runtime:session` 13, `:runtime:memory` 7, `:runtime:openai` 10, `:runtime:audio` 6.
+**Passing test counts:** `:core:domain` 28, `:core:protocol` 12, `:runtime:execution` 16, `:runtime:session` 16, `:runtime:memory` 7, `:runtime:openai` 26, `:runtime:audio` 6.
 
 ## Task status
 
@@ -199,11 +199,11 @@ Details in `docs/architecture/decisions.md`.
 
 ## Known limitations
 
-- Limited emulator execution of Android framework components; Keystore, Compose UI, AudioRecord/AudioTrack, and foreground service ran live, while Room migrations, AccessibilityService, TTS, and physical-device checks remain unexecuted.
+- Limited emulator execution of Android framework components; Keystore, Compose UI, AudioRecord/AudioTrack, foreground services, AccessibilityService, and the floating overlay ran live, while Room migrations, TTS, and physical-device checks remain unexecuted.
 - No live OpenAI entitlement, voice protocol, interruption, usage-breakdown, reasoning-model, or extraction validation. A basic GPT-Live session start/stop was verified on 2026-12-25 against the owner's account; audio round-trip and the remaining live checks are still unvalidated. Emulator microphone input measured silence (-77 dB) during debugging; the Conversation screen exposes live capture/playback levels and activity to diagnose this.
 - OpenRouter realtime alpha access, routing, and live pricing have not been validated.
 - Memory extraction runs when a session ends while the app process is alive; there is no durable pending-extraction job across process termination. Completed extractions are not duplicated.
 - Additional memory encryption at rest is deferred to phase 5 and disclosed. Persistent memory is opt-in (disabled by default).
 - Gradle dependency lockfiles and checksum verification metadata are not generated; dependency versions are pinned in `gradle/libs.versions.toml`.
 - Provider-specific wire contracts and pricing must be rechecked before any release; reviewed catalog versions are `openai-2026-12-25` and `openrouter-2026-12-25`. GPT-Live primary WebSocket schema was corrected after live debugging on 2026-12-25.
-- No Git commit exists due to missing repository author identity.
+- Git author identity and remote are configured locally; commits are local and pushed to the configured origin only when requested.

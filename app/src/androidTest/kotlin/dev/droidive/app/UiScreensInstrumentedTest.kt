@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.droidive.core.domain.ApiProvider
 import dev.droidive.core.domain.CredentialStatus
 import dev.droidive.feature.conversation.ConversationCallbacks
 import dev.droidive.feature.conversation.ConversationScreen
@@ -73,6 +74,8 @@ class UiScreensInstrumentedTest {
         onRequestNotifications: () -> Unit = {},
         onAccessibility: () -> Unit = {},
         onDismiss: () -> Unit = {},
+        onSelectProvider: (ApiProvider) -> Unit = {},
+        onOpenOverlaySettings: () -> Unit = {},
     ) = SetupCallbacks(
         onAcceptNotice = onAccept,
         onDeclineNotice = onDecline,
@@ -82,8 +85,10 @@ class UiScreensInstrumentedTest {
         onRequestMicrophone = onRequestMic,
         onRequestNotifications = onRequestNotifications,
         onOpenAccessibilitySettings = onAccessibility,
+        onOpenOverlaySettings = onOpenOverlaySettings,
         onOpenNotificationSettings = {},
         onDismissMessage = onDismiss,
+        onSelectProvider = onSelectProvider,
     )
 
     @Test
@@ -140,6 +145,47 @@ class UiScreensInstrumentedTest {
             assertEquals("synthetic-masked-key", saved)
             assertEquals(1, validated)
         }
+    }
+
+    @Test
+    fun providerSelectionUpdatesLabelsLinksAndExplainsStoredKeyMismatch() {
+        var selected: ApiProvider? = null
+        var state by mutableStateOf(
+            setupState(credentialStatus = CredentialStatus.VERIFIED).copy(
+                provider = ApiProvider.OPENAI,
+                storedProvider = ApiProvider.OPENAI,
+            )
+        )
+        val callbacks = callbacks(
+            onSelectProvider = { provider ->
+                selected = provider
+                state = state.copy(provider = provider)
+            }
+        )
+        compose.setContent { MaterialTheme { SetupScreen(state, callbacks) } }
+        compose.onNodeWithText("OpenAI API key").assertExists()
+        compose.onNodeWithText("OpenRouter").performClick()
+        compose.runOnIdle { assertEquals(ApiProvider.OPENROUTER, selected) }
+        compose.onNodeWithText("OpenRouter API key").assertExists()
+        compose.onNodeWithText("Manage keys at OpenRouter").assertExists()
+        compose.onNodeWithText("The saved key belongs to OpenAI. Save a new OpenRouter key to switch providers.").assertExists()
+    }
+
+    @Test
+    fun setupScreenExposesDisplayOverOtherAppsCapability() {
+        var opened = 0
+        val state = setupState(credentialStatus = CredentialStatus.VERIFIED).copy(overlayGranted = false)
+        compose.setContent {
+            MaterialTheme {
+                SetupScreen(
+                    state,
+                    callbacks(onOpenOverlaySettings = { opened += 1 }),
+                )
+            }
+        }
+        compose.onNodeWithText("Display over other apps").assertExists()
+        compose.onNodeWithText("Open overlay settings").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
     }
 
     @Test
@@ -245,9 +291,42 @@ class UiScreensInstrumentedTest {
     }
 
     @Test
+    fun debugFlagButtonOnlyAppearsInDebuggableBuildsAndInvokesCallback() {
+        var flagged = 0
+        var state by mutableStateOf(
+            ConversationUiState(
+                sessionActive = false,
+                phase = "IDLE",
+                voiceState = "SILENT",
+                taskState = "IDLE",
+                audioRoute = "UNKNOWN",
+                estimatedCost = "Estimated cost: $0.0000",
+                costCompleteness = "PROVISIONAL",
+                canStart = false,
+                startBlockedReason = "Save a personal API key in Setup.",
+                debugFlagEnabled = true,
+            )
+        )
+        val callbacks = ConversationCallbacks(
+            onStart = {},
+            onStop = {},
+            onOpenSetup = {},
+            onOpenAccessibilitySettings = {},
+            onDismissError = {},
+            onFlag = { flagged += 1 },
+        )
+        compose.setContent { MaterialTheme { ConversationScreen(state, callbacks) } }
+        compose.onNodeWithText("FLAG").assertExists().performClick()
+        compose.runOnIdle { assertEquals(1, flagged) }
+        compose.runOnIdle { state = state.copy(debugFlagEnabled = false) }
+        compose.onAllNodesWithText("FLAG").assertCountEquals(0)
+    }
+
+    @Test
     fun conversationScreenReflectsBlockedAndActiveLifecycle() {
         var started = 0
         var stopped = 0
+        var floatingRequested = 0
         var state by mutableStateOf(
             ConversationUiState(
                 sessionActive = false,
@@ -267,10 +346,13 @@ class UiScreensInstrumentedTest {
             onOpenSetup = {},
             onOpenAccessibilitySettings = {},
             onDismissError = {},
+            onShowFloatingControls = { floatingRequested += 1 },
         )
         compose.setContent { MaterialTheme { ConversationScreen(state, callbacks) } }
         compose.onNodeWithText("Start conversation").assertIsNotEnabled()
         compose.onNodeWithText("Save a personal API key in Setup.").assertExists()
+        compose.onNodeWithText("Show floating controls").performClick()
+        compose.runOnIdle { assertEquals(1, floatingRequested) }
 
         compose.runOnIdle {
             state = state.copy(

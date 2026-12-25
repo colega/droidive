@@ -56,6 +56,7 @@ data class ConversationCallbacks(
     val onOpenAccessibilitySettings: () -> Unit,
     val onDismissError: () -> Unit,
     val onFlag: () -> Unit = {},
+    val onShowFloatingControls: () -> Unit = {},
 )
 
 @Composable
@@ -90,6 +91,11 @@ fun ConversationScreen(state: ConversationUiState, callbacks: ConversationCallba
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                OutlinedButton(onClick = callbacks.onShowFloatingControls) { Text("Show floating controls") }
+                Text(
+                    "Floating controls provide Start/Stop, FLAG, and the last turn while DroiDive is minimized.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text("Task: ${state.taskState}", style = MaterialTheme.typography.bodySmall)
                 Text("Audio route: ${state.audioRoute}", style = MaterialTheme.typography.bodySmall)
                 Text(

@@ -1,8 +1,10 @@
 package dev.droidive.app
 
+import android.app.Activity
 import android.app.Application
 import android.app.KeyguardManager
 import android.content.Context
+import android.os.Bundle
 import android.os.PowerManager
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -39,10 +41,28 @@ import kotlinx.coroutines.flow.map
 class DroidiveApplication : Application() {
     lateinit var container: AppContainer
         private set
+    private var startedActivityCount = 0
 
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                startedActivityCount += 1
+                AppForegroundState.setForeground(true)
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (startedActivityCount == 0) AppForegroundState.setForeground(false)
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
     }
 }
 
