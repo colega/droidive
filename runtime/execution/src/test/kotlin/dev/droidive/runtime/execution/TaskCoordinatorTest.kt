@@ -577,6 +577,59 @@ class TaskCoordinatorTest {
     }
 
     @Test
+    fun globalNavigationExecutesWhenSnapshotUnavailableThenVerifies() = runBlocking {
+        val launcher = Fixtures.snapshot(snapshotNumber = 2, fingerprint = "fp-launcher")
+            .copy(appPackage = "com.google.android.apps.nexuslauncher")
+        val env = SimEnvironment(Fixtures.snapshot())
+        var captures = 0
+        env.captureHook = {
+            captures += 1
+            if (captures <= 2) {
+                SnapshotObservation.Unavailable("No accessible application window is currently active.")
+            } else {
+                launcher
+            }
+        }
+        val interaction = ScriptedInteraction()
+        val agent = ScriptedAgent(
+            AgentDecision.Action(
+                Fixtures.proposal(
+                    tool = SemanticTool.GO_HOME,
+                    snapshotId = null,
+                    expectedEffect = ExpectedEffect(EffectKind.SCREEN_CHANGED),
+                )
+            ),
+            AgentDecision.GoalVerified("On the home screen."),
+        )
+        val outcome = coordinator(env, agent, interaction).run(
+            Fixtures.request(Fixtures.draftScope("Go home")),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(outcome is TaskOutcome.Succeeded)
+        assertEquals(1, env.dispatches.size)
+        assertEquals("go_home", env.dispatches.single().proposal.tool.wire)
+        assertEquals(JournalState.VERIFIED_SUCCESS, env.journal.all().single().state)
+    }
+
+    @Test
+    fun nodeTargetedActionStillRequiresSnapshot() = runBlocking {
+        val env = SimEnvironment(Fixtures.snapshot())
+        env.captureHook = { SnapshotObservation.Unavailable("No accessible application window is currently active.") }
+        val interaction = ScriptedInteraction()
+        val agent = ScriptedAgent(
+            AgentDecision.Action(Fixtures.sendProposal()),
+            AgentDecision.Action(Fixtures.sendProposal()),
+            AgentDecision.Action(Fixtures.sendProposal()),
+        )
+        val outcome = coordinator(env, agent, interaction).run(
+            Fixtures.request(Fixtures.sendScope("Send it")),
+            TaskGuard(TaskRevision(1)),
+        )
+        assertTrue(outcome is TaskOutcome.Failed)
+        assertTrue(env.dispatches.isEmpty())
+    }
+
+    @Test
     fun ambiguousApprovalReplyIsRejectedWithoutDispatch() = runBlocking {
         val env = SimEnvironment(Fixtures.snapshot(conversationMessage = MESSAGE, fingerprint = "fp-draft"))
         val agent = ScriptedAgent(AgentDecision.Action(Fixtures.sendProposal()))

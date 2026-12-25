@@ -54,7 +54,7 @@ Debug builds expose a **FLAG** control (in the app and floating overlay) that st
 
 ## Verification status
 
-Offline JVM verification passed on the current repository state: 117 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation (111 offline verification tests plus 6 audio tests). Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but the environment has no `/dev/kvm`; live device checks are tracked separately. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
+Offline JVM verification passed on the current repository state: 119 tests across domain, protocol, execution, session, memory, OpenAI adapters, and audio simulation (113 offline verification tests plus 6 audio tests). Android lint, debug APK assembly, helper APK assembly, AndroidTest compilation, and the public-artifact check passed. Instrumented tests are authored for Keystore, Room migrations, and Compose screens, but the environment has no `/dev/kvm`; live device checks are tracked separately. Live OpenAI and physical-device checks have not been executed and require owner authorization. See `IMPLEMENTATION_STATUS.md` and `docs/testing/offline-verification.md`.
 
 ## Privacy and security summary
 

@@ -16,6 +16,7 @@ import dev.droidive.core.domain.ObservedNode
 import dev.droidive.core.domain.PolicyContext
 import dev.droidive.core.domain.PolicyDecision
 import dev.droidive.core.domain.PolicyProposal
+import dev.droidive.core.domain.SnapshotId
 import dev.droidive.core.domain.SnapshotObservation
 import dev.droidive.core.domain.TaskRevision
 import dev.droidive.core.domain.TurnId
@@ -201,8 +202,10 @@ class TaskCoordinator(
                         continue
                     }
 
-                    // Mutation-capable proposal.
+                    // Mutation-capable proposal. Global navigation can leave an app whose own window is
+                    // not exposed to accessibility (for example, a secure conversation screen).
                     val available = observation as? SnapshotObservation.Available
+                        ?: if (isSnapshotIndependent(tool)) placeholderSnapshot(tool) else null
                     if (available == null) {
                         staleReplans += 1
                         feedback = "No current sanitized screen snapshot is available. Request an inspection or defer."
@@ -506,14 +509,18 @@ class TaskCoordinator(
         )
         journalRecorded = true
 
-        val fresh = environment.capture("Preflight refresh before action.")
-        if (fresh !is SnapshotObservation.Available) {
-            environment.updateJournal(actionId, JournalState.CANCELLED_BEFORE_DISPATCH, detail = "Target interface unavailable at preflight.")
-            return StepResult.StaleReference("The target interface is no longer available.")
-        }
-        if (!fresh.complete) {
-            environment.updateJournal(actionId, JournalState.CANCELLED_BEFORE_DISPATCH, detail = "Incomplete snapshot at preflight.")
-            return StepResult.StaleReference("The refreshed screen snapshot is incomplete.")
+        val capturedFresh = environment.capture("Preflight refresh before action.")
+        val fresh = when {
+            capturedFresh is SnapshotObservation.Available && capturedFresh.complete -> capturedFresh
+            isSnapshotIndependent(tool) -> placeholderSnapshot(tool)
+            capturedFresh !is SnapshotObservation.Available -> {
+                environment.updateJournal(actionId, JournalState.CANCELLED_BEFORE_DISPATCH, detail = "Target interface unavailable at preflight.")
+                return StepResult.StaleReference("The target interface is no longer available.")
+            }
+            else -> {
+                environment.updateJournal(actionId, JournalState.CANCELLED_BEFORE_DISPATCH, detail = "Incomplete snapshot at preflight.")
+                return StepResult.StaleReference("The refreshed screen snapshot is incomplete.")
+            }
         }
 
         val needsNode = tool == GenericTool.TAP || tool == GenericTool.TYPE || tool == GenericTool.SCROLL
@@ -775,6 +782,20 @@ class TaskCoordinator(
             is VerificationOutcome.Uncertain -> StepResult.Uncertain(finalVerification.reason)
         }
     }
+
+    private fun isSnapshotIndependent(tool: GenericTool): Boolean =
+        tool == GenericTool.GO_HOME || tool == GenericTool.NAVIGATE_BACK || tool == GenericTool.OPEN_APP
+
+    private fun placeholderSnapshot(tool: GenericTool): SnapshotObservation.Available =
+        SnapshotObservation.Available(
+            snapshotId = SnapshotId("snapshot-unavailable"),
+            generation = environment.sessionGeneration(),
+            appPackage = "unavailable",
+            windowId = 0L,
+            screenFingerprint = "unavailable-${tool.wire}",
+            complete = true,
+            nodes = emptyList(),
+        )
 
     private fun preflightBlockReason(guard: TaskGuard, expectedRevision: TaskRevision): String? {
         if (!environment.sessionActive()) return "No active voice session."
