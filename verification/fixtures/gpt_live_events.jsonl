@@ -1,0 +1,13 @@
+{"type":"session.started","session_id":"ps-1","model":"gpt-live-1.2"}
+{"type":"session.input_transcript.delta","turn_id":"u1","delta":"Write a message "}
+{"type":"session.input_transcript.delta","turn_id":"u1","delta":"to Morgan Example saying hello."}
+{"type":"session.input_transcript.done","turn_id":"u1"}
+{"type":"session.delegation.created","delegation_id":"d1","payload":{"goal":"Write a message to Morgan Example saying hello."}}
+{"type":"session.output_transcript.delta","turn_id":"a1","delta":"I'll prepare "}
+{"type":"session.output_transcript.delta","turn_id":"a1","delta":"a draft."}
+{"type":"session.output_audio.delta","turn_id":"a1","audio":"AAECAw=="}
+{"type":"session.thinking.append","delta":"Synthetic internal planning text."}
+{"type":"session.commentary.append","text":"I'll check."}
+{"type":"session.output_transcript.done","turn_id":"a1"}
+{"type":"session.usage.updated","event_id":"usage-1","session_id":"ps-1","usage":{"active_seconds":45}}
+{"type":"session.closed","usage":{"seconds":60}}

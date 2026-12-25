@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">DroiDive interface access</string>
+    <string name="accessibility_service_description">DroiDive uses this service only while you have an active conversation to read the current interface and perform tasks you request. It does not run continuously or read your screen without a task.</string>
+</resources>

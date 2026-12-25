@@ -1,0 +1,20 @@
+# Build output and caches
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+
+# Secrets and local configuration
+*.jks
+*.keystore
+keystore.properties
+api-keys.properties
+.env
+
+# Temporary files
+*.tmp
+*.log
+.DS_Store

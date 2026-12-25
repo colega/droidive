@@ -1,0 +1,11 @@
+{"atMs":0,"type":"session_ready","connectionId":"c1"}
+{"atMs":100,"type":"user_speech_started","turnId":"u1"}
+{"atMs":300,"type":"user_text_delta","turnId":"u1","text":"Prepare "}
+{"atMs":500,"type":"user_text_delta","turnId":"u1","text":"a message."}
+{"atMs":650,"type":"user_turn_complete","turnId":"u1"}
+{"atMs":800,"type":"delegation_requested","delegationId":"d1"}
+{"atMs":850,"type":"assistant_playback_started","turnId":"a1"}
+{"atMs":1000,"type":"user_speech_started","turnId":"u2"}
+{"atMs":1100,"type":"user_text_delta","turnId":"u2","text":"Stop."}
+{"atMs":1200,"type":"user_turn_complete","turnId":"u2"}
+{"atMs":1600,"type":"execution_result","delegationId":"d1","revision":1}

@@ -1,0 +1,13 @@
+{
+  "description": "Intentionally fictional pricing fixture for offline verification only.",
+  "components": [
+    {"name": "voice_active", "rateUsdPerMinute": "0.12"},
+    {"name": "voice_standby", "rateUsdPerMinute": "0.03"},
+    {"name": "transcription", "rateUsdPerMinute": "0.06"},
+    {"name": "execution_uncached_input", "rateUsdPerMillionTokens": "2.00"},
+    {"name": "execution_cached_input", "rateUsdPerMillionTokens": "0.50"},
+    {"name": "execution_output", "rateUsdPerMillionTokens": "8.00"},
+    {"name": "memory_extraction", "rateUsdPerRequest": "0.004"}
+  ],
+  "expectedTotalUsd": "0.2465"
+}

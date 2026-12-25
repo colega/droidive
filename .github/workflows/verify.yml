@@ -1,0 +1,35 @@
+name: DroiDive verification
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug
+      - name: Run credential-free JVM verification
+        run: ./gradlew verifyOffline :runtime:audio:testDebugUnitTest
+      - name: Compile instrumented tests
+        run: ./gradlew :app:compileDebugAndroidTestKotlin
+      - name: Android lint
+        run: ./gradlew :app:lintDebug
+      - name: Public artifact check
+        run: ./gradlew :app:verifyPublicArtifacts
+      - name: Build synthetic helper applications
+        run: ./gradlew :testapps:messenger:assembleDebug :testapps:organizer:assembleDebug :testapps:catalog:assembleDebug :testapps:acceptance:assembleDebug
+      - name: Verify offline Gradle mode
+        run: ./gradlew --offline verifyOffline
